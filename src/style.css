@@ -167,3 +167,5 @@ h1, h2, h3, p { margin: 0; }
   .web-player.vertical { width: min(100%, 230px); max-height: none; }
   .web-editor input, .web-editor select, .web-editor textarea { font-size: 1rem; }
 }
+
+.calendar-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
