@@ -1,6 +1,17 @@
 # GoodTake
 
-GoodTake finds short, standalone excerpts in talks and interviews. Review up to three takes, adjust their framing and captions, and export a local MP4. The browser editor and Mac app both process recordings on the device. Netlify serves the web editor, the product demo and the Mac build link.
+GoodTake is a private campaign planner for source material, post drafts, and editorial dates. Its built-in reel editor finds standalone excerpts in talks and interviews and renders captioned clips on-device.
+
+## Plan a campaign
+
+Apply the [campaign migration](supabase/migrations/20261202000200_campaigns.sql) in GoodTake’s Supabase project after the marketing workspace migration. To verify the campaign table and private source bucket, run:
+
+```sql
+select to_regclass('public.goodtake_campaigns') as campaign_table,
+       (select public from storage.buckets where id = 'goodtake-campaign-sources') as source_bucket_is_public;
+```
+
+Expect `goodtake_campaigns` and `false`. Sign in as a workspace member to open Campaigns. Add a brief, goal, and channels, then paste notes or upload source files. Campaign source uploads are private to the workspace and limited to 50 MB per file. Select uploaded MOV, MP4, or M4V files to start editing, or open the reel editor to work with local footage. Export and select **Add to campaign** to save the finished clip and captions alongside your written posts. The workspace Calendar includes campaign posts and earlier standalone reels. Post planning and review are manual in this version.
 
 ## Edit on iPhone or iPad
 
@@ -64,7 +75,7 @@ left join storage.buckets b on b.id = 'goodtake-calendar-media'
 where r.role = 'owner';
 ```
 
-Sign in on the web as a member, export a reel, and choose **Send to Calendar**. That uploads the finished MP4 (up to 50 MB) and saves its caption text. In Calendar, set a destination, date and post copy. If the upload is interrupted, retry from the same export. Source footage and edits remain on-device. Planned dates are editorial dates and the user schedules each post in its destination.
+Sign in on the web as a member, export a reel, and choose **Send to Calendar**. That uploads the finished MP4 (up to 50 MB) and saves its caption text. In Calendar, set a destination, date and post copy. If the upload is interrupted, retry from the same export. Editor footage and edits remain on-device unless you explicitly add the files to a campaign. Planned dates are editorial dates and the user schedules each post in its destination.
 
 ## Verify
 

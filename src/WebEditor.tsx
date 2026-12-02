@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Brand } from './Brand'
 import Calendar from './Calendar'
-import { calendarError, listWorkspaces, MAX_CALENDAR_VIDEO, saveReel, type MarketingWorkspace } from './calendar-store'
+import Campaigns from './Campaigns'
+import { calendarError, listWorkspaces, MAX_CALENDAR_VIDEO, saveReel, type Campaign, type MarketingWorkspace } from './calendar-store'
 import { Profile, useProfileAuth, verifyEditorSession } from './Profile'
 import { BrowserSession, MAX_FILE, reelTimeline, type Sequence } from './web/session'
 import { montage, suggest, srt, type Cut } from './web/editorial'
@@ -31,8 +32,8 @@ export default function WebEditor() {
     <header className="app-bar"><a href="/" aria-label="GoodTake home"><Brand /></a></header>
     <main className="app-shell">
       {!recovering && <div className="surface stack">
-        <h1>Make a reel</h1>
-        <p>Create an account or sign in to start editing. Your clips and voice recordings stay on this device.</p>
+        <h1>Plan a campaign</h1>
+        <p>Sign in to open your GoodTake workspace.</p>
       </div>}
       <Profile />
     </main>
@@ -66,7 +67,11 @@ function WebWorkspace() {
   const [saved, setSaved] = useState<Export | null>(null)
   const [workspaces, setWorkspaces] = useState<MarketingWorkspace[]>([])
   const [workspaceId, setWorkspaceId] = useState('')
-  const [calendarOpen, setCalendarOpen] = useState(false)
+  const [view, setView] = useState<'loading' | 'campaigns' | 'calendar' | 'editor'>('loading')
+  const [campaignId, setCampaignId] = useState<string | null>(null)
+  const [editorCampaignId, setEditorCampaignId] = useState<string | null>(null)
+  const [workspaceError, setWorkspaceError] = useState('')
+  const [workspaceAttempt, setWorkspaceAttempt] = useState(0)
   const [calendarBusy, setCalendarBusy] = useState(false)
   const [calendarNotice, setCalendarNotice] = useState('')
   const [sent, setSent] = useState<{ file: File; workspaceId: string } | null>(null)
@@ -78,20 +83,27 @@ function WebWorkspace() {
       if (!current) return
       setWorkspaces(result)
       setWorkspaceId(result[0]?.id ?? '')
-    }, () => {})
+      setView(result.length ? 'campaigns' : 'editor')
+    }, failure => {
+      if (!current) return
+      setWorkspaceError(calendarError(failure))
+      setView('editor')
+    })
     return () => { current = false }
-  }, [])
+  }, [workspaceAttempt])
 
   async function sendToCalendar(exported: Export) {
     if (!workspaceId || calendarBusy) return
-    const id = exported.draftIds.get(workspaceId) ?? crypto.randomUUID()
-    exported.draftIds.set(workspaceId, id)
+    const destination = editorCampaignId ?? workspaceId
+    const id = exported.draftIds.get(destination) ?? crypto.randomUUID()
+    exported.draftIds.set(destination, id)
     setCalendarBusy(true)
     setCalendarNotice('')
     try {
-      await saveReel(workspaceId, id, exported.file, exported.captions)
+      await saveReel(workspaceId, id, exported.file, exported.captions, editorCampaignId ?? undefined)
       setSent({ file: exported.file, workspaceId })
-      setCalendarOpen(true)
+      if (editorCampaignId) setCampaignId(editorCampaignId)
+      setView(editorCampaignId ? 'campaigns' : 'calendar')
     } catch (failure) {
       setCalendarNotice(calendarError(failure))
     } finally {
@@ -148,6 +160,19 @@ function WebWorkspace() {
     }
     const next = [...sources, ...files]
     if (fits(next, voice)) updateSources(next)
+  }
+
+  function openCampaignEditor(campaign: Campaign, files?: File[]) {
+    const changed = editorCampaignId !== campaign.id
+    if (changed) {
+      setVoice(null)
+      setBrief(campaign.goal)
+      updateSources([])
+    }
+    setError('')
+    if (files && fits(files, changed ? null : voice)) updateSources(files)
+    setEditorCampaignId(campaign.id)
+    setView('editor')
   }
 
   function move(index: number, direction: -1 | 1) {
@@ -305,22 +330,40 @@ function WebWorkspace() {
   return <div className="desktop-app web-editor">
     <header className="app-bar"><a href="/" aria-label="GoodTake home"><Brand /></a>
       <div className="actions">
-        {workspaceId && <button type="button" disabled={!!stage || calendarBusy} aria-pressed={calendarOpen}
-          onClick={() => setCalendarOpen(!calendarOpen)}>{calendarOpen ? 'Back to editor' : 'Calendar'}</button>}
-        {reviewing && !calendarOpen && <button type="button" disabled={!!stage || calendarBusy} onClick={clearReview}>Edit sources</button>}
+        {workspaceId && <>
+          <button type="button" disabled={!!stage || calendarBusy} aria-pressed={view === 'campaigns'}
+            onClick={() => { setCampaignId(null); setView('campaigns') }}>Campaigns</button>
+          <button type="button" disabled={!!stage || calendarBusy} aria-pressed={view === 'calendar'}
+            onClick={() => setView('calendar')}>Calendar</button>
+        </>}
+        {editorCampaignId && view === 'editor' && <button disabled={!!stage || calendarBusy}
+          onClick={() => { setCampaignId(editorCampaignId); setView('campaigns') }}>Back to campaign</button>}
+        {reviewing && view === 'editor' && <button type="button" disabled={!!stage || calendarBusy} onClick={clearReview}>Edit sources</button>}
         <button type="button" aria-expanded={profileOpen} onClick={() => setProfileOpen(!profileOpen)}>Profile</button>
       </div>
     </header>
     <main className="app-shell">
       {profileOpen && <Profile onClose={() => setProfileOpen(false)} />}
-      {calendarOpen && workspaceId && <>
-        {workspaces.length > 1 && <label>Workspace<select value={workspaceId}
-          onChange={event => setWorkspaceId(event.target.value)}>
-          {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-        </select></label>}
-        <Calendar key={workspaceId} workspaceId={workspaceId} />
-      </>}
-      <div hidden={calendarOpen}>
+      {view === 'loading' && <p role="status">Opening your workspace…</p>}
+      {workspaceError && <div className="notice error" role="alert">
+        <span>Workspace unavailable. {workspaceError}</span>
+        <button onClick={() => { setWorkspaceError(''); setWorkspaceAttempt(value => value + 1) }}>Retry</button>
+      </div>}
+      {view !== 'editor' && workspaces.length > 1 && <label>Workspace<select value={workspaceId}
+        onChange={event => {
+          setWorkspaceId(event.target.value)
+          setCampaignId(null)
+          setEditorCampaignId(null)
+          setVoice(null)
+          setBrief('')
+          updateSources([])
+        }}>
+        {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+      </select></label>}
+      {view === 'campaigns' && workspaceId && <Campaigns key={workspaceId} workspaceId={workspaceId}
+        campaignId={campaignId} onSelect={setCampaignId} onEditReel={openCampaignEditor} />}
+      {view === 'calendar' && workspaceId && <Calendar key={workspaceId} workspaceId={workspaceId} />}
+      <div hidden={view !== 'editor'}>
       <input ref={picker} aria-label="Video clips" type="file" accept="video/*,.mov,.mp4,.m4v" multiple hidden
         onChange={e => { addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
       <input ref={voicePicker} aria-label="Voice recording" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.caf,.aiff" hidden
@@ -329,7 +372,7 @@ function WebWorkspace() {
       {error && <div className="notice error" role="alert"><span>{error}</span><button onClick={() => setError('')}>Dismiss</button></div>}
       {!reviewing && <div className="import-layout">
         <section className="surface stack">
-          <div><span className="eyebrow">GOODTAKE WEB EDITOR</span><h1>Make a reel</h1>
+          <div><h1>Reel editor</h1>
             <p>Add clips from Photos or Files. GoodTake picks short excerpts and cuts them together into a reel.</p></div>
           <div className="drop-zone" onDragOver={e => e.preventDefault()} onDrop={e => {
             e.preventDefault()
@@ -421,7 +464,7 @@ function WebWorkspace() {
                 disabled={calendarBusy || (sent?.file === saved.file && sent.workspaceId === workspaceId)}
                 onClick={() => void sendToCalendar(saved)}>
                 {calendarBusy ? 'Uploading…' : sent?.file === saved.file && sent.workspaceId === workspaceId
-                  ? 'Saved to Calendar' : 'Send to Calendar'}
+                  ? 'Saved' : editorCampaignId ? 'Add to campaign' : 'Send to Calendar'}
               </button>}
             </div>
             {workspaceId && saved.file.size > MAX_CALENDAR_VIDEO && <p>Calendar accepts reels up to 50 MB. You can still download this MP4.</p>}
