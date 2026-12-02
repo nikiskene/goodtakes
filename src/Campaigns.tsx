@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import Calendar from './Calendar'
+import CampaignGeneration from './CampaignGeneration'
+import type { CampaignReel } from './campaign-generation'
 import {
   CHANNELS, calendarError, downloadSource, listCampaigns, listSources, saveCampaign, saveCampaignNotes, uploadSource,
   type Campaign, type CampaignFields,
@@ -57,10 +59,12 @@ function BriefForm({ initial, save, cancel }: {
   </form>
 }
 
-function Materials({ campaign, saveNotes, editReel }: {
+function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }: {
+  workspaceId: string
   campaign: Campaign
   saveNotes: (notes: string) => Promise<void>
-  editReel: (files?: File[]) => void
+  editReel: (files?: File[], cut?: CampaignReel) => void
+  onDraftSaved: () => void
 }) {
   const [notes, setNotes] = useState(campaign.notes)
   const [files, setFiles] = useState<string[]>([])
@@ -100,7 +104,8 @@ function Materials({ campaign, saveNotes, editReel }: {
     if (problems.length) setError(problems.join(' '))
   }
 
-  return <section className="surface stack" onDragOver={event => event.preventDefault()} onDrop={event => {
+  return <>
+  <section className="surface stack" onDragOver={event => event.preventDefault()} onDrop={event => {
     event.preventDefault()
     const incoming = Array.from(event.dataTransfer.files)
     if (incoming.length) void run(() => add(incoming))
@@ -151,18 +156,22 @@ function Materials({ campaign, saveNotes, editReel }: {
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}
   </section>
+  <CampaignGeneration workspaceId={workspaceId} campaign={campaign} files={files} sourceBusy={busy} onSaved={onDraftSaved} onEditReel={editReel} />
+  </>
 }
 
-export default function Campaigns({ workspaceId, campaignId, onSelect, onEditReel }: {
+export default function Campaigns({ workspaceId, campaignId, onSelect, onEditReel, refresh }: {
   workspaceId: string
   campaignId: string | null
+  refresh: number
   onSelect: (id: string | null) => void
-  onEditReel: (campaign: Campaign, files?: File[]) => void
+  onEditReel: (campaign: Campaign, files?: File[], cut?: CampaignReel) => void
 }) {
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null)
   const [form, setForm] = useState<'new' | 'edit' | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [draftVersion, setDraftVersion] = useState(0)
   const current = campaigns?.find(campaign => campaign.id === campaignId)
 
   useEffect(() => {
@@ -205,11 +214,12 @@ export default function Campaigns({ workspaceId, campaignId, onSelect, onEditRee
       {current.goal && <p><strong>Goal</strong> {current.goal}</p>}
       <p>{current.channels.join(' · ')}</p>
     </div>
-    <Materials key={current.id} campaign={current} saveNotes={async notes => {
+    <Materials key={current.id} workspaceId={workspaceId} campaign={current}
+      onDraftSaved={() => setDraftVersion(value => value + 1)} saveNotes={async notes => {
       await saveCampaignNotes(workspaceId, current.id, notes)
       setCampaigns(list => (list ?? []).map(item => item.id === current.id ? { ...item, notes } : item))
-    }} editReel={files => onEditReel(current, files)} />
-    <Calendar key={current.id} workspaceId={workspaceId} campaignId={current.id} channels={current.channels} />
+    }} editReel={(files, cut) => onEditReel(current, files, cut)} />
+    <Calendar key={current.id} workspaceId={workspaceId} campaignId={current.id} channels={current.channels} refresh={draftVersion + refresh} />
   </section>
 
   return <section className="stack">

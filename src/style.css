@@ -192,3 +192,5 @@ h1, h2, h3, p { margin: 0; }
 }
 .campaign-source-list li { margin-block: .4rem; }
 .campaign-source-list li button { margin-inline-start: .6rem; }
+
+.generated-visual { display: block; width: min(100%, 22rem); height: auto; border-radius: 8px; }

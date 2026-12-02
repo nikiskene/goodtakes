@@ -11,7 +11,22 @@ select to_regclass('public.goodtake_campaigns') as campaign_table,
        (select public from storage.buckets where id = 'goodtake-campaign-sources') as source_bucket_is_public;
 ```
 
-Expect `goodtake_campaigns` and `false`. Sign in as a workspace member to open Campaigns. Add a brief, goal, and channels, then paste notes or upload source files. Campaign source uploads are private to the workspace and limited to 50 MB per file. Select uploaded MOV, MP4, or M4V files to start editing, or open the reel editor to work with local footage. Export and select **Add to campaign** to save the finished clip and captions alongside your written posts. The workspace Calendar includes campaign posts and earlier standalone reels. Post planning and review are manual in this version.
+Expect `goodtake_campaigns` and `false`. Sign in as a workspace member to open Campaigns. Add a brief, goal, and channels, then paste notes or upload source files. Campaign source uploads are private to the workspace and limited to 50 MB per file. Select uploaded MOV, MP4, or M4V files to start editing, or open the reel editor to work with local footage. Export and select **Add to campaign** to save the finished clip and captions alongside your written posts. The workspace Calendar includes campaign posts and earlier standalone reels. Review planned dates and schedule approved drafts in the destination platform.
+
+## Generate campaign posts
+
+Apply [the generation migration](supabase/migrations/20261202000300_campaign_generation.sql) after the campaign migration. Set `OPENAI_API_KEY` as a server-side environment variable in the Netlify project's Functions scope. Optionally set `OPENAI_CAMPAIGN_MODEL` to an image-capable model that supports Structured Outputs. GoodTake defaults to `gpt-4o-mini`. Keep the key out of Vite variables, git, and frontend builds. The endpoint checks active workspace membership using the caller’s Supabase session and limits a workspace to 12 runs per UTC day.
+
+Verify the migration in the GoodTake SQL Editor:
+
+```sql
+select to_regprocedure('public.goodtake_claim_campaign_generation(uuid)') as generation_function,
+       to_regclass('public.goodtake_generation_usage') as usage_table;
+```
+
+Open a campaign, choose **Generate from material**, and review the proposed drafts. GoodTake reads plain text, Markdown, SRT/VTT, browser-decodable photos, and supported audio/video up to three minutes per recording. Attach up to eight files per run. It transcribes locally and sends text, transcripts, brief details, and compressed thumbnails to the drafting endpoint. Other file formats stay in source storage. The function uses the OpenAI Responses API with response storage disabled. GoodTake never publishes a proposal directly.
+
+Use **Add post draft** to keep the edited copy. Download quote images as PNGs. For a Reel, choose **Open suggested cut**, then **Find takes** to load the proposed excerpt in the reel editor. Export it when ready. Generation previews stay in the campaign view until you navigate away or refresh, so save the drafts and download the visuals you want to keep.
 
 ## Edit on iPhone or iPad
 

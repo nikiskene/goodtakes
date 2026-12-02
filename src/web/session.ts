@@ -223,6 +223,22 @@ export class BrowserSession {
     if (!voice && !clips.some(clip => clip.audio)) return { clips, voice, duration, cues: [] }
     stage(voice ? 'Reading the voice recording' : 'Reading audio from the clips')
     const pcm = await this.soundtrack(clips, voice, 0, frames, 16000, 1)
+    return { clips, voice, voiceDuration, duration, cues: await this.decodeSpeech(pcm, duration, language, stage) }
+  }
+
+  async analyzeAudio(file: File, language: string, stage: Work) {
+    await this.ready(stage)
+    const metadata = await this.probe(file)
+    const stream = metadata.streams?.find(item => item.codec_type === 'audio')
+    const duration = Number(stream?.duration) || Number(metadata.format?.duration)
+    if (!stream || !Number.isFinite(duration) || duration <= 0 || duration > MAX_DURATION) {
+      throw new Error('Choose an audio recording up to three minutes long.')
+    }
+    const pcm = await this.readAudio(file, 0, duration, 16000, 1)
+    return { duration, cues: await this.decodeSpeech(pcm, duration, language, stage) }
+  }
+
+  private async decodeSpeech(pcm: Uint8Array, duration: number, language: string, stage: Work) {
     const samples = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
     const audio = new Float32Array(samples.byteLength / 2)
     let peak = 0
@@ -230,8 +246,7 @@ export class BrowserSession {
       audio[i] = samples.getInt16(i * 2, true) / 32768
       peak = Math.max(peak, Math.abs(audio[i]))
     }
-    const cues = peak > .002 ? groupCaptions(await this.transcribe(audio, language, stage), duration) : []
-    return { clips, voice, voiceDuration, duration, cues }
+    return peak > .002 ? groupCaptions(await this.transcribe(audio, language, stage), duration) : []
   }
 
   private transcribe(audio: Float32Array<ArrayBuffer>, language: string, stage: Work) {

@@ -45,14 +45,17 @@ export async function listDrafts(workspaceId: string, campaignId?: string): Prom
   return data
 }
 
-export async function saveReel(workspaceId: string, id: string, file: File, captions: string, campaignId?: string) {
+export async function saveReel(workspaceId: string, id: string, file: File, captions: string, campaignId?: string,
+  post?: { title: string; channel: string; copy: string },
+) {
   if (file.size > MAX_CALENDAR_VIDEO) throw new Error('Calendar uploads are limited to 50 MB. You can still download the MP4.')
   await verifyEditorSession()
   const db = client()
   const drafts = db.from('goodtake_calendar_drafts')
   const insert = await drafts.upsert({
     id, workspace_id: workspaceId, captions, ...(campaignId ? { campaign_id: campaignId } : {}),
-    title: file.name.replace(/\.mp4$/i, '').slice(0, 160).trim() || 'GoodTake reel',
+    title: post?.title ?? (file.name.replace(/\.mp4$/i, '').slice(0, 160).trim() || 'GoodTake reel'),
+    ...(post ? { post_copy: post.copy, destination: post.channel } : {}),
   }, { onConflict: 'id', ignoreDuplicates: true })
   if (insert.error) throw insert.error
 
@@ -145,4 +148,15 @@ export async function downloadSource(campaignId: string, name: string) {
   const { data, error } = await client().storage.from(sourceBucket).download(`${campaignId}/${name}`)
   if (error) throw error
   return new File([data], name.slice(37), { type: data.type })
+}
+
+export async function saveGeneratedDraft(
+  workspaceId: string, campaignId: string, id: string,
+  draft: { title: string; channel: string; copy: string },
+) {
+  const { error } = await client().from('goodtake_calendar_drafts').upsert({
+    id, workspace_id: workspaceId, campaign_id: campaignId, has_video: false,
+    title: draft.title, destination: draft.channel, post_copy: draft.copy,
+  }, { onConflict: 'id', ignoreDuplicates: true })
+  if (error) throw error
 }
