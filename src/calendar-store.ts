@@ -12,6 +12,7 @@ export type CalendarDraft = {
   destination: string
   planned_date: string | null
   media_path: string
+  has_video: boolean
 }
 export type DraftFields = Pick<CalendarDraft, 'title' | 'post_copy' | 'destination' | 'planned_date'>
 
@@ -33,22 +34,24 @@ export async function listWorkspaces(): Promise<MarketingWorkspace[]> {
   return data
 }
 
-export async function listDrafts(workspaceId: string): Promise<CalendarDraft[]> {
-  const { data, error } = await client().from('goodtake_calendar_drafts')
-    .select('id, title, captions, post_copy, destination, planned_date, media_path')
-    .eq('workspace_id', workspaceId).eq('uploaded', true)
+export async function listDrafts(workspaceId: string, campaignId?: string): Promise<CalendarDraft[]> {
+  const query = client().from('goodtake_calendar_drafts')
+    .select('id, title, captions, post_copy, destination, planned_date, media_path, has_video')
+    .eq('workspace_id', workspaceId).or('uploaded.eq.true,has_video.eq.false')
+  if (campaignId) query.eq('campaign_id', campaignId)
+  const { data, error } = await query
     .order('planned_date', { nullsFirst: true }).order('created_at', { ascending: false })
   if (error) throw error
   return data
 }
 
-export async function saveReel(workspaceId: string, id: string, file: File, captions: string) {
+export async function saveReel(workspaceId: string, id: string, file: File, captions: string, campaignId?: string) {
   if (file.size > MAX_CALENDAR_VIDEO) throw new Error('Calendar uploads are limited to 50 MB. You can still download the MP4.')
   await verifyEditorSession()
   const db = client()
   const drafts = db.from('goodtake_calendar_drafts')
   const insert = await drafts.upsert({
-    id, workspace_id: workspaceId, captions,
+    id, workspace_id: workspaceId, captions, ...(campaignId ? { campaign_id: campaignId } : {}),
     title: file.name.replace(/\.mp4$/i, '').slice(0, 160).trim() || 'GoodTake reel',
   }, { onConflict: 'id', ignoreDuplicates: true })
   if (insert.error) throw insert.error
@@ -70,7 +73,7 @@ export async function saveReel(workspaceId: string, id: string, file: File, capt
 
 export async function updateDraft(id: string, fields: DraftFields) {
   const { error } = await client().from('goodtake_calendar_drafts').update(fields)
-    .eq('id', id).eq('uploaded', true).select('id').single()
+    .eq('id', id).or('uploaded.eq.true,has_video.eq.false').select('id').single()
   if (error) throw error
 }
 
@@ -78,4 +81,68 @@ export async function openClip(path: string) {
   const { data, error } = await client().storage.from(bucket).createSignedUrl(path, 300)
   if (error) throw error
   return data.signedUrl
+}
+
+export const CHANNELS = ['LinkedIn', 'Instagram', 'Substack', 'Facebook', 'YouTube', 'Other']
+export type CampaignFields = {
+  name: string
+  description: string
+  goal: string
+  channels: string[]
+  notes: string
+}
+export type Campaign = CampaignFields & { id: string }
+const sourceBucket = 'goodtake-campaign-sources'
+
+export async function listCampaigns(workspaceId: string): Promise<Campaign[]> {
+  const { data, error } = await client().from('goodtake_campaigns')
+    .select('id, name, description, goal, channels, notes')
+    .eq('workspace_id', workspaceId).order('created_at', { ascending: false })
+  if (error) throw error
+  return data
+}
+
+export async function saveCampaign(workspaceId: string, fields: CampaignFields, id?: string): Promise<Campaign> {
+  const campaigns = client().from('goodtake_campaigns')
+  const { name, description, goal, channels } = fields
+  const query = id ? campaigns.update({ name, description, goal, channels })
+    .eq('workspace_id', workspaceId).eq('id', id)
+    : campaigns.insert({ ...fields, workspace_id: workspaceId })
+  const { data, error } = await query.select('id, name, description, goal, channels, notes').single()
+  if (error) throw error
+  return data
+}
+
+export async function saveCampaignNotes(workspaceId: string, campaignId: string, notes: string) {
+  const { error } = await client().from('goodtake_campaigns').update({ notes })
+    .eq('workspace_id', workspaceId).eq('id', campaignId).select('id').single()
+  if (error) throw error
+}
+
+export async function createCampaignDraft(workspaceId: string, campaignId: string, id: string) {
+  const { error } = await client().from('goodtake_calendar_drafts').upsert({
+    id, workspace_id: workspaceId, campaign_id: campaignId, has_video: false, title: 'Untitled post',
+  }, { onConflict: 'id', ignoreDuplicates: true })
+  if (error) throw error
+}
+
+export async function listSources(campaignId: string) {
+  const { data, error } = await client().storage.from(sourceBucket).list(campaignId, {
+    limit: 100, sortBy: { column: 'created_at', order: 'desc' },
+  })
+  if (error) throw error
+  return data
+}
+
+export async function uploadSource(campaignId: string, file: File) {
+  if (file.size > MAX_CALENDAR_VIDEO) throw new Error(`${file.name} exceeds the 50 MB source upload limit.`)
+  const name = file.name.replace(/[^a-zA-Z0-9 ._-]/g, '_').slice(-120)
+  const { error } = await client().storage.from(sourceBucket).upload(`${campaignId}/${crypto.randomUUID()}-${name}`, file)
+  if (error) throw error
+}
+
+export async function downloadSource(campaignId: string, name: string) {
+  const { data, error } = await client().storage.from(sourceBucket).download(`${campaignId}/${name}`)
+  if (error) throw error
+  return new File([data], name.slice(37), { type: data.type })
 }
