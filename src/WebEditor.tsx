@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Brand } from './Brand'
+import Calendar from './Calendar'
+import { calendarError, listWorkspaces, MAX_CALENDAR_VIDEO, saveReel, type MarketingWorkspace } from './calendar-store'
 import { Profile, useProfileAuth, verifyEditorSession } from './Profile'
 import { BrowserSession, MAX_FILE, reelTimeline, type Sequence } from './web/session'
 import { montage, suggest, srt, type Cut } from './web/editorial'
 
-type Export = { url: string; file: File; captionsUrl: string | null }
+type Export = {
+  url: string
+  file: File
+  captions: string
+  captionsUrl: string | null
+  draftIds: Map<string, string>
+}
 type Shape = 'vertical' | 'landscape'
 
 function clock(seconds: number) {
@@ -56,6 +64,41 @@ function WebWorkspace() {
   const [previewUnavailable, setPreviewUnavailable] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [saved, setSaved] = useState<Export | null>(null)
+  const [workspaces, setWorkspaces] = useState<MarketingWorkspace[]>([])
+  const [workspaceId, setWorkspaceId] = useState('')
+  const [calendarOpen, setCalendarOpen] = useState(false)
+  const [calendarBusy, setCalendarBusy] = useState(false)
+  const [calendarNotice, setCalendarNotice] = useState('')
+  const [sent, setSent] = useState<{ file: File; workspaceId: string } | null>(null)
+
+  useEffect(() => {
+    let current = true
+    // The editor also runs in deployments where the calendar migration is absent.
+    void listWorkspaces().then(result => {
+      if (!current) return
+      setWorkspaces(result)
+      setWorkspaceId(result[0]?.id ?? '')
+    }, () => {})
+    return () => { current = false }
+  }, [])
+
+  async function sendToCalendar(exported: Export) {
+    if (!workspaceId || calendarBusy) return
+    const id = exported.draftIds.get(workspaceId) ?? crypto.randomUUID()
+    exported.draftIds.set(workspaceId, id)
+    setCalendarBusy(true)
+    setCalendarNotice('')
+    try {
+      await saveReel(workspaceId, id, exported.file, exported.captions)
+      setSent({ file: exported.file, workspaceId })
+      setCalendarOpen(true)
+    } catch (failure) {
+      setCalendarNotice(calendarError(failure))
+    } finally {
+      setCalendarBusy(false)
+    }
+  }
+
 
   useEffect(() => () => {
     active.current = null
@@ -78,6 +121,8 @@ function WebWorkspace() {
 
   function clearRender() {
     setSaved(null)
+    setSent(null)
+    setCalendarNotice('')
     setPreviewUrl('')
   }
 
@@ -191,11 +236,14 @@ function WebWorkspace() {
         return
       }
       const name = `${sources[0].name.replace(/\.[^.]+$/, '') || 'goodtake'}-reel`
+      const captions = result.cues.length ? srt(result.cues) : ''
       setSaved({
+        draftIds: new Map(),
+        captions,
         file: new File([result.video], `${name}.mp4`, { type: 'video/mp4' }),
         url: URL.createObjectURL(result.video),
-        captionsUrl: result.cues.length
-          ? URL.createObjectURL(new Blob([srt(result.cues)], { type: 'text/plain;charset=utf-8' })) : null,
+        captionsUrl: captions
+          ? URL.createObjectURL(new Blob([captions], { type: 'text/plain;charset=utf-8' })) : null,
       })
     })
   }
@@ -257,12 +305,22 @@ function WebWorkspace() {
   return <div className="desktop-app web-editor">
     <header className="app-bar"><a href="/" aria-label="GoodTake home"><Brand /></a>
       <div className="actions">
-        {reviewing && <button type="button" disabled={!!stage} onClick={clearReview}>Edit sources</button>}
+        {workspaceId && <button type="button" disabled={!!stage || calendarBusy} aria-pressed={calendarOpen}
+          onClick={() => setCalendarOpen(!calendarOpen)}>{calendarOpen ? 'Back to editor' : 'Calendar'}</button>}
+        {reviewing && !calendarOpen && <button type="button" disabled={!!stage || calendarBusy} onClick={clearReview}>Edit sources</button>}
         <button type="button" aria-expanded={profileOpen} onClick={() => setProfileOpen(!profileOpen)}>Profile</button>
       </div>
     </header>
     <main className="app-shell">
       {profileOpen && <Profile onClose={() => setProfileOpen(false)} />}
+      {calendarOpen && workspaceId && <>
+        {workspaces.length > 1 && <label>Workspace<select value={workspaceId}
+          onChange={event => setWorkspaceId(event.target.value)}>
+          {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+        </select></label>}
+        <Calendar key={workspaceId} workspaceId={workspaceId} />
+      </>}
+      <div hidden={calendarOpen}>
       <input ref={picker} aria-label="Video clips" type="file" accept="video/*,.mov,.mp4,.m4v" multiple hidden
         onChange={e => { addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
       <input ref={voicePicker} aria-label="Voice recording" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.caf,.aiff" hidden
@@ -359,10 +417,20 @@ function WebWorkspace() {
               {navigator.canShare?.({ files: [saved.file] }) && <button onClick={() => void share(saved)}>Share reel</button>}
               <a className="web-download" href={saved.url} download={saved.file.name}>Download MP4</a>
               {saved.captionsUrl && <a className="web-download" href={saved.captionsUrl} download={saved.file.name.replace(/\.mp4$/, '.srt')}>Download SRT</a>}
+              {workspaceId && saved.file.size <= MAX_CALENDAR_VIDEO && <button className="primary"
+                disabled={calendarBusy || (sent?.file === saved.file && sent.workspaceId === workspaceId)}
+                onClick={() => void sendToCalendar(saved)}>
+                {calendarBusy ? 'Uploading…' : sent?.file === saved.file && sent.workspaceId === workspaceId
+                  ? 'Saved to Calendar' : 'Send to Calendar'}
+              </button>}
             </div>
+            {workspaceId && saved.file.size > MAX_CALENDAR_VIDEO && <p>Calendar accepts reels up to 50 MB. You can still download this MP4.</p>}
+            {workspaceId && saved.file.size <= MAX_CALENDAR_VIDEO && <p>Sending this reel uploads the finished MP4 and captions to your private workspace.</p>}
+            {calendarNotice && <p role="alert">{calendarNotice}</p>}
           </div>}
         </section>
       </div>}
+      </div>
     </main>
   </div>
 }

@@ -8,7 +8,7 @@ GoodTake finds short, standalone excerpts in talks and interviews. Review up to 
 2. Tap **Find takes**. The video engine and multilingual speech model download on first use. An internet connection is needed for setup. The browser may reuse cached model files later. Keep the tab open during processing.
 3. Choose a take, adjust the trim and correct captions. Tap **Export MP4**, then share the result or download it to Files. You can also download the SRT.
 
-The web editor processes up to three minutes of video and 220 MiB of files combined. A separate voice recording starts at the beginning, replaces the clips’ audio, and supplies the captions. It exports 720×1280 vertical or 1280×720 landscape H.264/AAC. No account is needed. The page keeps the working edit in the current tab. For a longer source, trim a copy in Photos before importing it. Synchronized camera angles and saved projects are available in the Mac app.
+The web editor processes up to three minutes of video and 220 MiB of files combined. A separate voice recording starts at the beginning, replaces the clips’ audio, and supplies the captions. It exports 720×1280 vertical or 1280×720 landscape H.264/AAC. Sign in with an email and password to edit in the browser. The page keeps the working edit in the current tab. For a longer source, trim a copy in Photos before importing it. Synchronized camera angles and saved projects are available in the Mac app.
 
 ## Run on Apple Silicon
 
@@ -48,6 +48,23 @@ Run the [profiles and preferences migration](supabase/migrations/20261120000000_
 The web editor requires an email and password account before importing media or creating a reel. Sign in and open **Profile** to set a display name. Set the project URL and publishable key in an ignored `.env.local` based on `.env.example` for local development. The packaging workflow uses this project’s publishable key by default and accepts the `VITE_SUPABASE_PUBLISHABLE_KEY` GitHub Actions repository variable to override it. The Netlify editor uses the same project and publishable key. The desktop editor can edit local files while signed out.
 
 A profile can store a display name and an explicitly selected default format and caption style. Each profile and preference row is keyed to the signed-in user’s Supabase Auth ID, with owner-only row-level security. The app can read a signed-in user’s assigned role. Role changes require an administrator or server-side operation. Apply the [export entitlements migration](supabase/migrations/20261120000100_export_entitlements.sql) after the profile migration. Each signed-in user can check their own export entitlement against database time. Only trusted server credentials can grant or revoke access. Media and editing data stay on the device. When billing is introduced, verify payment webhooks on the server and enforce export authorization at a server-controlled boundary. Web export is currently available to signed-in users.
+
+## Private marketing calendar
+
+Apply [the marketing workspace migration](supabase/migrations/20261202000100_marketing_workspace.sql) manually in the GoodTake Supabase project after the two existing GoodTake migrations. The migration creates a private Marketing workspace for each user already listed as an owner in `goodtake_account_roles`. Membership is managed in the database for this release. Users without membership continue using the editor.
+
+Verify the installation in the SQL Editor. Each row for an existing owner should show a workspace ID, the `admin` membership, and a private bucket.
+
+```sql
+select r.user_id, m.workspace_id, w.name, m.role, b.public as bucket_is_public
+from public.goodtake_account_roles r
+left join public.goodtake_workspace_members m on m.user_id = r.user_id
+left join public.goodtake_workspaces w on w.id = m.workspace_id
+left join storage.buckets b on b.id = 'goodtake-calendar-media'
+where r.role = 'owner';
+```
+
+Sign in on the web as a member, export a reel, and choose **Send to Calendar**. That uploads the finished MP4 (up to 50 MB) and saves its caption text. In Calendar, set a destination, date and post copy. If the upload is interrupted, retry from the same export. Source footage and edits remain on-device. Planned dates are editorial dates and the user schedules each post in its destination.
 
 ## Verify
 

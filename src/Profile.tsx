@@ -10,7 +10,7 @@ const emailConfirmed = callbackType === 'signup' && callback.has('access_token')
 if (emailConfirmed) {
   window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
 }
-const cloud = url && key ? createClient(url, key, {
+export const cloud = url && key ? createClient(url, key, {
   auth: { flowType: 'implicit', autoRefreshToken: true, persistSession: true },
 }) : null
 
