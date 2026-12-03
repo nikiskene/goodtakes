@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Brand } from './Brand'
 import Calendar from './Calendar'
 import Campaigns from './Campaigns'
+import type { CampaignReel } from './campaign-generation'
 import { calendarError, listWorkspaces, MAX_CALENDAR_VIDEO, saveReel, type Campaign, type MarketingWorkspace } from './calendar-store'
 import { Profile, useProfileAuth, verifyEditorSession } from './Profile'
 import { BrowserSession, MAX_FILE, reelTimeline, type Sequence } from './web/session'
@@ -51,6 +52,7 @@ function WebWorkspace() {
   const [previewUrl, setPreviewUrl] = useState('')
   const [sourceUrl, setSourceUrl] = useState('')
   const [analysis, setAnalysis] = useState<Sequence | null>(null)
+  const [campaignCut, setCampaignCut] = useState<CampaignReel | null>(null)
   const [brief, setBrief] = useState('')
   const [maximum, setMaximum] = useState(45)
   const [language, setLanguage] = useState('english')
@@ -68,6 +70,7 @@ function WebWorkspace() {
   const [workspaces, setWorkspaces] = useState<MarketingWorkspace[]>([])
   const [workspaceId, setWorkspaceId] = useState('')
   const [view, setView] = useState<'loading' | 'campaigns' | 'calendar' | 'editor'>('loading')
+  const [campaignRefresh, setCampaignRefresh] = useState(0)
   const [campaignId, setCampaignId] = useState<string | null>(null)
   const [editorCampaignId, setEditorCampaignId] = useState<string | null>(null)
   const [workspaceError, setWorkspaceError] = useState('')
@@ -100,9 +103,12 @@ function WebWorkspace() {
     setCalendarBusy(true)
     setCalendarNotice('')
     try {
-      await saveReel(workspaceId, id, exported.file, exported.captions, editorCampaignId ?? undefined)
+      await saveReel(workspaceId, id, exported.file, exported.captions, editorCampaignId ?? undefined, campaignCut?.post)
       setSent({ file: exported.file, workspaceId })
-      if (editorCampaignId) setCampaignId(editorCampaignId)
+      if (editorCampaignId) {
+        setCampaignId(editorCampaignId)
+        setCampaignRefresh(value => value + 1)
+      }
       setView(editorCampaignId ? 'campaigns' : 'calendar')
     } catch (failure) {
       setCalendarNotice(calendarError(failure))
@@ -139,6 +145,7 @@ function WebWorkspace() {
   }
 
   function updateSources(next: File[]) {
+    setCampaignCut(null)
     setSources(next)
     setSourceUrl(next.length === 1 ? URL.createObjectURL(next[0]) : '')
     setPreviewUnavailable(false)
@@ -162,7 +169,7 @@ function WebWorkspace() {
     if (fits(next, voice)) updateSources(next)
   }
 
-  function openCampaignEditor(campaign: Campaign, files?: File[]) {
+  function openCampaignEditor(campaign: Campaign, files?: File[], cut?: CampaignReel) {
     const changed = editorCampaignId !== campaign.id
     if (changed) {
       setVoice(null)
@@ -170,7 +177,15 @@ function WebWorkspace() {
       updateSources([])
     }
     setError('')
-    if (files && fits(files, changed ? null : voice)) updateSources(files)
+    if (files && fits(files, changed || cut ? null : voice)) {
+      if (cut) {
+        setVoice(null)
+        setMaximum(60)
+        setLanguage(cut.language)
+      }
+      updateSources(files)
+      setCampaignCut(cut ?? null)
+    }
     setEditorCampaignId(campaign.id)
     setView('editor')
   }
@@ -243,6 +258,11 @@ function WebWorkspace() {
       const options = suggest(result.cues, maximum, result.duration, brief)
       const edited = montage(result.clips.map(clip => ({ duration: clip.frames / 30, visuals: clip.visuals })), result.cues, maximum, brief, Boolean(voice), result.voiceDuration)
       if (edited.ranges) options.unshift(edited)
+      if (campaignCut && campaignCut.end <= result.duration + .04) {
+        const start = sliderTime(campaignCut.start)
+        const end = Math.min(sliderTime(result.duration), sliderTime(campaignCut.end), start + maximum)
+        if (end - start >= 1) options.unshift({ start, end, opening: 'Suggested campaign excerpt' })
+      }
       setAnalysis(result)
       setCuts(options)
       select(options[0], 0)
@@ -360,8 +380,10 @@ function WebWorkspace() {
         }}>
         {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
       </select></label>}
-      {view === 'campaigns' && workspaceId && <Campaigns key={workspaceId} workspaceId={workspaceId}
-        campaignId={campaignId} onSelect={setCampaignId} onEditReel={openCampaignEditor} />}
+      {workspaceId && <div hidden={view !== 'campaigns'}>
+        <Campaigns key={workspaceId} workspaceId={workspaceId} campaignId={campaignId}
+          onSelect={setCampaignId} onEditReel={openCampaignEditor} refresh={campaignRefresh} />
+      </div>}
       {view === 'calendar' && workspaceId && <Calendar key={workspaceId} workspaceId={workspaceId} />}
       <div hidden={view !== 'editor'}>
       <input ref={picker} aria-label="Video clips" type="file" accept="video/*,.mov,.mp4,.m4v" multiple hidden
@@ -373,6 +395,7 @@ function WebWorkspace() {
       {!reviewing && <div className="import-layout">
         <section className="surface stack">
           <div><h1>Reel editor</h1>
+            {campaignCut && <p>Choose Find takes to load the suggested campaign excerpt.</p>}
             <p>Add clips from Photos or Files. GoodTake picks short excerpts and cuts them together into a reel.</p></div>
           <div className="drop-zone" onDragOver={e => e.preventDefault()} onDrop={e => {
             e.preventDefault()

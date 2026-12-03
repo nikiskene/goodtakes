@@ -63,7 +63,7 @@ function DraftCard({ draft, channels, onSave }: {
   </article>
 }
 
-export default function Calendar({ workspaceId, campaignId, channels }: { workspaceId: string; campaignId?: string; channels?: string[] }) {
+export default function Calendar({ workspaceId, campaignId, channels, refresh = 0 }: { workspaceId: string; campaignId?: string; channels?: string[]; refresh?: number }) {
   const [drafts, setDrafts] = useState<CalendarDraft[] | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -78,7 +78,7 @@ export default function Calendar({ workspaceId, campaignId, channels }: { worksp
       failure => { if (current) setError(calendarError(failure)) },
     )
     return () => { current = false }
-  }, [workspaceId, campaignId, attempt])
+  }, [workspaceId, campaignId, attempt, refresh])
 
   const ordered = drafts?.slice().sort((a, b) => (a.planned_date ?? '').localeCompare(b.planned_date ?? ''))
 
