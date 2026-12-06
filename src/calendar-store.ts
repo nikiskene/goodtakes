@@ -193,3 +193,8 @@ export async function saveCreativeBatch(campaignId: string, id: string, batch: o
     .upsert({ id, campaign_id: campaignId, batch }, { onConflict: 'id', ignoreDuplicates: true })
   if (error) throw error
 }
+
+export async function uploadCampaignArtwork(campaignId: string, name: string, png: Blob) {
+  const { error } = await client().storage.from(sourceBucket).upload(`${campaignId}/${name}`, png, { contentType: 'image/png' })
+  if (error && !/already exists|duplicate/i.test(error.message)) throw error
+}

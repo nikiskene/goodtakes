@@ -1,3 +1,5 @@
+import AffinityFrame from './AffinityFrame'
+import { framePrefix } from './affinity-frame'
 import { useEffect, useState, type FormEvent } from 'react'
 import Calendar from './Calendar'
 import CampaignGeneration from './CampaignGeneration'
@@ -143,12 +145,13 @@ function BriefForm({ initial, save, cancel }: {
   </form>
 }
 
-function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }: {
+function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved, saveFrame }: {
   workspaceId: string
   campaign: Campaign
   saveNotes: (notes: string) => Promise<void>
   editReel: (files?: File[], cut?: CampaignReel) => void
   onDraftSaved: () => void
+  saveFrame: (value: string) => Promise<void>
 }) {
   const [notes, setNotes] = useState(campaign.notes)
   const [files, setFiles] = useState<string[]>([])
@@ -162,7 +165,7 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
     let current = true
     void Promise.all([listSources(campaign.id), listSourceReviews(campaign.id)]).then(
       ([result, savedReviews]) => {
-        if (current) { setFiles(result.map(file => file.name)); setReviews(savedReviews) }
+        if (current) { setFiles(result.map(file => file.name).filter(name => !name.startsWith(framePrefix))); setReviews(savedReviews) }
       },
       failure => { if (current) setError(calendarError(failure)) },
     )
@@ -200,7 +203,7 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
       }
       catch (failure) { problems.push(calendarError(failure)) }
     }
-    setFiles((await listSources(campaign.id)).map(file => file.name))
+    setFiles((await listSources(campaign.id)).map(file => file.name).filter(name => !name.startsWith(framePrefix)))
     if (saved) setMessage(`${saved} file${saved === 1 ? '' : 's'} added.`)
     if (problems.length) setError(problems.join(' '))
   }
@@ -258,6 +261,8 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}
   </section>
+  <AffinityFrame campaignId={campaign.id} savedFrame={campaign.strategy.affinityFrame}
+    photos={files.filter(name => evidenceKind(name) === 'photo')} onSave={saveFrame} />
   <CampaignGeneration workspaceId={workspaceId} campaign={campaign} files={files} reviews={reviews} sourceBusy={busy} onSaved={onDraftSaved} onEditReel={editReel} />
   </>
 }
@@ -324,7 +329,11 @@ export default function Campaigns({ workspaceId, campaignId, onSelect, onEditRee
       <a href="#campaign-distribution">Distribution</a>
     </nav>
     <Materials key={current.id} workspaceId={workspaceId} campaign={current}
-      onDraftSaved={() => setDraftVersion(value => value + 1)} saveNotes={async notes => {
+      onDraftSaved={() => setDraftVersion(value => value + 1)}
+      saveFrame={async affinityFrame => {
+        const { id, ...fields } = current
+        await persist({ ...fields, strategy: { ...fields.strategy, affinityFrame } }, id)
+      }} saveNotes={async notes => {
       await saveCampaignNotes(workspaceId, current.id, notes)
       setCampaigns(list => (list ?? []).map(item => item.id === current.id ? { ...item, notes } : item))
     }} editReel={(files, cut) => onEditReel(current, files, cut)} />

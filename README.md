@@ -122,3 +122,7 @@ export GOODTAKE_WHISPER_CLI="$PWD/.tooling/bin/whisper-cli"
 ```
 
 On Linux with user namespaces enabled, prefix the test command with `unshare -Urn` to run with networking disabled. It verifies rotation and VFR metadata, real Whisper transcription using synthesized speech, sync with controlled offsets and drift, a camera switch, subtitle timing and correction, reopening, relinking, canceling and probing the exported MP4. Apple Silicon performance and real iPhone capture quality should be assessed with original footage during the first desktop audition.
+
+## Affinity campaign frames
+
+Inside a campaign, open **Import Affinity Frame**. Export a transparent 1080 × 1350 PNG from Affinity with an empty photo window and quote area. Set both rectangles as percentages of the canvas, then select a headline font and text color. Preview with a campaign photo and save. New creative batches save the frame version they use. Saving a framed quote as a draft also archives its finished PNG in private campaign storage. Use **Use built-in style** to reset the campaign for future batches. Prior batches retain their frames. No new SQL or Canva credentials are required.
