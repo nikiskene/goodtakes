@@ -194,3 +194,23 @@ h1, h2, h3, p { margin: 0; }
 .campaign-source-list li button { margin-inline-start: .6rem; }
 
 .generated-visual { display: block; width: min(100%, 22rem); height: auto; border-radius: 8px; }
+
+.workbench { gap: 1.5rem; }
+.workbench-header {
+  padding: clamp(1.5rem, 5vw, 3.5rem);
+  border-radius: 20px;
+  background: #19332a;
+  color: #f9f2e1;
+}
+.workbench-header h1 { font-size: clamp(2.4rem, 6vw, 4.5rem); letter-spacing: -.05em; }
+.workbench-header p { color: inherit; max-width: 62ch; }
+.workbench .surface { border-radius: 16px; }
+.workbench-source { margin-block: .6rem 1rem; }
+.workbench-source > div { margin-block-start: .6rem; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; }
+.workbench-distribution { list-style: none; padding: 0; margin: 0; }
+.workbench-distribution li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; padding-block: .7rem; border-top: 1px solid var(--line); }
+.workbench-distribution a { text-decoration: underline; text-underline-offset: .2em; }
+.workbench-nav { display: flex; flex-wrap: wrap; gap: .45rem; }
+.workbench-nav a { padding: .55rem .85rem; border: 1px solid var(--line); border-radius: 999px; background: #fffcf5; }
+.workbench-nav a:hover, .workbench-nav a:focus-visible { background: #eaf0df; }
+.workbench section[id] { scroll-margin-block-start: 1rem; }

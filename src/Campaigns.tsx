@@ -1,13 +1,85 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import Calendar from './Calendar'
 import CampaignGeneration from './CampaignGeneration'
-import type { CampaignReel } from './campaign-generation'
+import { evidenceKind, type CampaignReel } from './campaign-generation'
 import {
-  CHANNELS, calendarError, downloadSource, listCampaigns, listSources, saveCampaign, saveCampaignNotes, uploadSource,
-  type Campaign, type CampaignFields,
+  CHANNELS, calendarError, downloadSource, listCampaigns, listSources, listSourceReviews, saveCampaign, saveCampaignNotes, saveSourceReview, uploadSource,
+  type Campaign, type CampaignFields, type SourceReview,
 } from './calendar-store'
 
-const empty: CampaignFields = { name: '', description: '', goal: '', channels: [], notes: '' }
+const empty: CampaignFields = { name: '', description: '', goal: '', channels: [], notes: '', strategy: {} }
+
+const questions = [
+  ['audience', 'Who are we speaking to?'],
+  ['offer', 'What are we offering?'],
+  ['difference', 'Why should they choose us?'],
+  ['know', 'What should they know?'],
+  ['think', 'What should they think?'],
+  ['feel', 'What should they feel?'],
+  ['do', 'What should they do next?'],
+  ['objections', 'What might hold them back?'],
+  ['proof', 'What evidence, testimonials, or examples can we use?'],
+  ['timing', 'Why act now? Include any real deadline.'],
+] as const
+
+function emptyReview(name: string): SourceReview {
+  return { object_name: name, location: '', speaker: '', relevance: 'unreviewed', summary: '' }
+}
+
+function SourceReviewForm({ initial, save }: {
+  initial: SourceReview; save: (review: SourceReview) => Promise<void>
+}) {
+  const [review, setReview] = useState(initial)
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <details className="workbench-source">
+    <summary>{initial.relevance === 'unreviewed' ? 'Review source' : initial.relevance === 'include' ? 'Included' : 'Excluded'}</summary>
+    <div className="stack">
+      <div className="calendar-fields">
+        <label>Location<input maxLength={160} value={review.location} onChange={event => setReview({ ...review, location: event.target.value })} /></label>
+        <label>Speaker<input maxLength={160} value={review.speaker} onChange={event => setReview({ ...review, speaker: event.target.value })} /></label>
+      </div>
+      <label>Source summary<textarea rows={2} maxLength={2000} value={review.summary} onChange={event => setReview({ ...review, summary: event.target.value })} /></label>
+      <label>Campaign relevance<select value={review.relevance} onChange={event => setReview({ ...review, relevance: event.target.value as SourceReview['relevance'] })}>
+        <option value="unreviewed">Needs review</option><option value="include">Include</option><option value="exclude">Exclude</option>
+      </select></label>
+      <button disabled={busy} onClick={() => {
+        setBusy(true)
+        setStatus('')
+        void save(review).then(() => setStatus('Review saved.'), error => setStatus(calendarError(error)))
+          .finally(() => setBusy(false))
+      }}>Save review</button>
+      {status && <p role="status">{status}</p>}
+    </div>
+  </details>
+}
+
+const handoffs: Record<string, { url: string; label: string }> = {
+  LinkedIn: { url: 'https://www.linkedin.com/feed/', label: 'Open LinkedIn' },
+  Instagram: { url: 'https://business.facebook.com/', label: 'Open Meta Business Suite' },
+  Facebook: { url: 'https://business.facebook.com/', label: 'Open Meta Business Suite' },
+  Substack: { url: 'https://substack.com/publish', label: 'Open Substack' },
+  YouTube: { url: 'https://studio.youtube.com/', label: 'Open YouTube Studio' },
+}
+
+function Distribution({ campaign }: { campaign: Campaign }) {
+  return <section id="campaign-distribution" className="surface stack">
+    <h2>Distribution</h2>
+    <p>Copy approved posts from the campaign calendar, then schedule them in your publishing tools.</p>
+    <ul className="workbench-distribution">
+      {campaign.channels.map(channel => {
+        const route = channel === 'WhatsApp'
+          ? campaign.strategy.whatsappMode === 'messages'
+            ? { url: 'https://business.facebook.com/wa/manage/', label: 'Open WhatsApp Manager' }
+            : { url: 'https://adsmanager.facebook.com/', label: 'Open Ads Manager' }
+          : handoffs[channel]
+        return <li key={channel}><strong>{channel}</strong>
+          {route ? <a href={route.url} target="_blank" rel="noreferrer">{route.label} ↗</a>
+            : <span>{channel === 'Newsletter' ? 'Copy to your email platform' : 'Manual handoff'}</span>}</li>
+      })}
+    </ul>
+  </section>
+}
 
 function BriefForm({ initial, save, cancel }: {
   initial: CampaignFields
@@ -25,8 +97,8 @@ function BriefForm({ initial, save, cancel }: {
     setBusy(true)
     setError('')
     try {
-      const { name, description, goal, channels, notes } = fields
-      await save({ name: name.trim(), description, goal, channels, notes })
+      const { name, description, goal, channels, notes, strategy } = fields
+      await save({ name: name.trim(), description, goal, channels, notes, strategy })
     } catch (failure) {
       setError(calendarError(failure))
     } finally {
@@ -43,6 +115,14 @@ function BriefForm({ initial, save, cancel }: {
         onChange={event => setFields({ ...fields, description: event.target.value })} /></label>
       <label>Goal<textarea rows={2} maxLength={2000} value={fields.goal}
         onChange={event => setFields({ ...fields, goal: event.target.value })} /></label>
+      <div className="calendar-fields">{questions.map(([key, prompt]) => <label key={key}>{prompt}
+        <textarea rows={2} maxLength={750} value={fields.strategy[key] ?? ''}
+          onChange={event => setFields({ ...fields, strategy: { ...fields.strategy, [key]: event.target.value } })} />
+      </label>)}</div>
+      <label>Campaign visual style<select value={fields.strategy.visualStyle ?? 'mat'} onChange={event =>
+        setFields({ ...fields, strategy: { ...fields.strategy, visualStyle: event.target.value } })}>
+        <option value="mat">Gallery mat</option><option value="editorial">Editorial</option><option value="full">Full bleed</option>
+      </select></label>
       <fieldset><legend>Channels</legend>
         <div className="campaign-channels">{CHANNELS.map(channel => <label className="check" key={channel}>
           <input type="checkbox" checked={fields.channels.includes(channel)}
@@ -50,6 +130,10 @@ function BriefForm({ initial, save, cancel }: {
               ? [...fields.channels, channel] : fields.channels.filter(value => value !== channel) })} />{channel}
         </label>)}</div>
       </fieldset>
+      {fields.channels.includes('WhatsApp') && <label>WhatsApp delivery<select value={fields.strategy.whatsappMode ?? 'ads'}
+        onChange={event => setFields({ ...fields, strategy: { ...fields.strategy, whatsappMode: event.target.value } })}>
+        <option value="ads">Click-to-WhatsApp ads</option><option value="messages">Opt-in marketing messages</option>
+      </select></label>}
       <div className="actions">
         <button type="submit" className="primary" disabled={!valid}>{busy ? 'Saving…' : 'Save campaign'}</button>
         <button type="button" onClick={cancel}>Cancel</button>
@@ -68,6 +152,7 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
 }) {
   const [notes, setNotes] = useState(campaign.notes)
   const [files, setFiles] = useState<string[]>([])
+  const [reviews, setReviews] = useState<SourceReview[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -75,8 +160,10 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
 
   useEffect(() => {
     let current = true
-    void listSources(campaign.id).then(
-      result => { if (current) setFiles(result.map(file => file.name)) },
+    void Promise.all([listSources(campaign.id), listSourceReviews(campaign.id)]).then(
+      ([result, savedReviews]) => {
+        if (current) { setFiles(result.map(file => file.name)); setReviews(savedReviews) }
+      },
       failure => { if (current) setError(calendarError(failure)) },
     )
     return () => { current = false }
@@ -92,11 +179,25 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
     finally { setBusy(false) }
   }
 
+  async function storeReview(review: SourceReview) {
+    await saveSourceReview(campaign.id, review)
+    setReviews(current => [...current.filter(item => item.object_name !== review.object_name), review])
+  }
+
   async function add(incoming: File[]) {
     let saved = 0
     const problems: string[] = []
     for (const file of incoming) {
-      try { await uploadSource(campaign.id, file); saved += 1 }
+      try {
+        const name = await uploadSource(campaign.id, file)
+        saved += 1
+        const review = emptyReview(name)
+        const kind = evidenceKind(name)
+        review.summary = kind === 'text'
+          ? (await file.slice(0, 3000).text()).trim().slice(0, 650)
+          : `${kind ?? 'File'} · ${file.name}`
+        await storeReview(review)
+      }
       catch (failure) { problems.push(calendarError(failure)) }
     }
     setFiles((await listSources(campaign.id)).map(file => file.name))
@@ -105,7 +206,7 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
   }
 
   return <>
-  <section className="surface stack" onDragOver={event => event.preventDefault()} onDrop={event => {
+  <section id="campaign-material" className="surface stack" onDragOver={event => event.preventDefault()} onDrop={event => {
     event.preventDefault()
     const incoming = Array.from(event.dataTransfer.files)
     if (incoming.length) void run(() => add(incoming))
@@ -141,6 +242,7 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
         link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       })}>Download</button>
+      <SourceReviewForm initial={reviews.find(review => review.object_name === name) ?? emptyReview(name)} save={storeReview} />
     </li>)}</ul>}
     <div className="actions">
       <button disabled={busy} onClick={() => {
@@ -156,7 +258,7 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved }:
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}
   </section>
-  <CampaignGeneration workspaceId={workspaceId} campaign={campaign} files={files} sourceBusy={busy} onSaved={onDraftSaved} onEditReel={editReel} />
+  <CampaignGeneration workspaceId={workspaceId} campaign={campaign} files={files} reviews={reviews} sourceBusy={busy} onSaved={onDraftSaved} onEditReel={editReel} />
   </>
 }
 
@@ -205,21 +307,29 @@ export default function Campaigns({ workspaceId, campaignId, onSelect, onEditRee
     }} cancel={() => setForm(null)} />
   </section>
 
-  if (current) return <section className="stack">
+  if (current) return <section className="stack workbench">
     <div className="actions"><button onClick={() => onSelect(null)}>All campaigns</button>
       <button onClick={() => setForm('edit')}>Edit brief</button></div>
-    <div className="stack">
+    <div className="stack workbench-header">
+      <p className="eyebrow">Campaign workspace</p>
       <h1>{current.name}</h1>
       {current.description && <p>{current.description}</p>}
       {current.goal && <p><strong>Goal</strong> {current.goal}</p>}
       <p>{current.channels.join(' · ')}</p>
     </div>
+    <nav className="workbench-nav" aria-label="Campaign sections">
+      <a href="#campaign-material">Material</a>
+      <a href="#campaign-creatives">Creatives</a>
+      <a href="#campaign-posts">Posts</a>
+      <a href="#campaign-distribution">Distribution</a>
+    </nav>
     <Materials key={current.id} workspaceId={workspaceId} campaign={current}
       onDraftSaved={() => setDraftVersion(value => value + 1)} saveNotes={async notes => {
       await saveCampaignNotes(workspaceId, current.id, notes)
       setCampaigns(list => (list ?? []).map(item => item.id === current.id ? { ...item, notes } : item))
     }} editReel={(files, cut) => onEditReel(current, files, cut)} />
     <Calendar key={current.id} workspaceId={workspaceId} campaignId={current.id} channels={current.channels} refresh={draftVersion + refresh} />
+    <Distribution campaign={current} />
   </section>
 
   return <section className="stack">

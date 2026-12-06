@@ -86,20 +86,21 @@ export async function openClip(path: string) {
   return data.signedUrl
 }
 
-export const CHANNELS = ['LinkedIn', 'Instagram', 'Substack', 'Facebook', 'YouTube', 'Other']
+export const CHANNELS = ['LinkedIn', 'Instagram', 'Substack', 'Newsletter', 'Facebook', 'WhatsApp', 'YouTube', 'Other']
 export type CampaignFields = {
   name: string
   description: string
   goal: string
   channels: string[]
   notes: string
+  strategy: Record<string, string>
 }
 export type Campaign = CampaignFields & { id: string }
 const sourceBucket = 'goodtake-campaign-sources'
 
 export async function listCampaigns(workspaceId: string): Promise<Campaign[]> {
   const { data, error } = await client().from('goodtake_campaigns')
-    .select('id, name, description, goal, channels, notes')
+    .select('id, name, description, goal, channels, notes, strategy')
     .eq('workspace_id', workspaceId).order('created_at', { ascending: false })
   if (error) throw error
   return data
@@ -107,11 +108,11 @@ export async function listCampaigns(workspaceId: string): Promise<Campaign[]> {
 
 export async function saveCampaign(workspaceId: string, fields: CampaignFields, id?: string): Promise<Campaign> {
   const campaigns = client().from('goodtake_campaigns')
-  const { name, description, goal, channels } = fields
-  const query = id ? campaigns.update({ name, description, goal, channels })
+  const { name, description, goal, channels, strategy } = fields
+  const query = id ? campaigns.update({ name, description, goal, channels, strategy })
     .eq('workspace_id', workspaceId).eq('id', id)
     : campaigns.insert({ ...fields, workspace_id: workspaceId })
-  const { data, error } = await query.select('id, name, description, goal, channels, notes').single()
+  const { data, error } = await query.select('id, name, description, goal, channels, notes, strategy').single()
   if (error) throw error
   return data
 }
@@ -140,8 +141,10 @@ export async function listSources(campaignId: string) {
 export async function uploadSource(campaignId: string, file: File) {
   if (file.size > MAX_CALENDAR_VIDEO) throw new Error(`${file.name} exceeds the 50 MB source upload limit.`)
   const name = file.name.replace(/[^a-zA-Z0-9 ._-]/g, '_').slice(-120)
-  const { error } = await client().storage.from(sourceBucket).upload(`${campaignId}/${crypto.randomUUID()}-${name}`, file)
+  const objectName = `${crypto.randomUUID()}-${name}`
+  const { error } = await client().storage.from(sourceBucket).upload(`${campaignId}/${objectName}`, file)
   if (error) throw error
+  return objectName
 }
 
 export async function downloadSource(campaignId: string, name: string) {
@@ -158,5 +161,35 @@ export async function saveGeneratedDraft(
     id, workspace_id: workspaceId, campaign_id: campaignId, has_video: false,
     title: draft.title, destination: draft.channel, post_copy: draft.copy,
   }, { onConflict: 'id', ignoreDuplicates: true })
+  if (error) throw error
+}
+
+export type SourceReview = {
+  object_name: string; location: string; speaker: string; relevance: 'unreviewed' | 'include' | 'exclude'; summary: string
+}
+
+export async function listSourceReviews(campaignId: string): Promise<SourceReview[]> {
+  const { data, error } = await client().from('goodtake_source_reviews')
+    .select('object_name, location, speaker, relevance, summary').eq('campaign_id', campaignId)
+  if (error) throw error
+  return data
+}
+
+export async function saveSourceReview(campaignId: string, review: SourceReview) {
+  const { error } = await client().from('goodtake_source_reviews')
+    .upsert({ campaign_id: campaignId, ...review }, { onConflict: 'campaign_id,object_name' })
+  if (error) throw error
+}
+
+export async function listCreativeBatches(campaignId: string) {
+  const { data, error } = await client().from('goodtake_creative_batches')
+    .select('batch').eq('campaign_id', campaignId).order('created_at', { ascending: false }).limit(50)
+  if (error) throw error
+  return data.map(item => item.batch)
+}
+
+export async function saveCreativeBatch(campaignId: string, id: string, batch: object) {
+  const { error } = await client().from('goodtake_creative_batches')
+    .upsert({ id, campaign_id: campaignId, batch }, { onConflict: 'id', ignoreDuplicates: true })
   if (error) throw error
 }

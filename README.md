@@ -26,7 +26,22 @@ select to_regprocedure('public.goodtake_claim_campaign_generation(uuid)') as gen
 
 Open a campaign, choose **Generate from material**, and review the proposed drafts. GoodTake reads plain text, Markdown, SRT/VTT, browser-decodable photos, and supported audio/video up to three minutes per recording. Attach up to eight files per run. It transcribes locally and sends text, transcripts, brief details, and compressed thumbnails to the drafting endpoint. Other file formats stay in source storage. The function uses the OpenAI Responses API with response storage disabled. GoodTake never publishes a proposal directly.
 
-Use **Add post draft** to keep the edited copy. Download quote images as PNGs. For a Reel, choose **Open suggested cut**, then **Find takes** to load the proposed excerpt in the reel editor. Export it when ready. Generation previews stay in the campaign view until you navigate away or refresh, so save the drafts and download the visuals you want to keep.
+Use **Add post draft** to keep the edited copy. Download quote images as PNGs. For a Reel, choose **Open suggested cut**, then **Find takes** to load the proposed excerpt in the reel editor. Export it when ready. Save edited proposals as drafts to keep your changes in the campaign calendar.
+
+## Campaign workbench
+
+Apply [the workbench migration](supabase/migrations/20261206000100_campaign_workbench.sql) after the generation migration. Verify the two tables and strategy column:
+
+```sql
+select to_regclass('public.goodtake_source_reviews') as source_reviews,
+       to_regclass('public.goodtake_creative_batches') as creative_batches,
+       exists (select 1 from information_schema.columns
+         where table_schema = 'public' and table_name = 'goodtake_campaigns' and column_name = 'strategy') as strategy;
+```
+
+Campaign briefs include audience, offer, differentiation, Know / Think / Feel / Do, objections, proof, and timing. The distribution section opens the publishing tools for selected channels. Choose Ads Manager for click-to-WhatsApp ads or WhatsApp Manager for opt-in messages. The handoffs leave account selection and publishing in each platform.
+
+Source reviews are private to the campaign and save location, speaker, summary, and relevance. GoodTake previews readable text on upload, and names the type of media files for review. Mark material Include to prioritize it, or Exclude to keep it out of generation. Full content analysis happens at generation time. The campaign stores creative batches automatically, including the visual style and source references, so quote images can be rendered again after reload. Edited post copy and exported reels are saved through the existing campaign-post controls.
 
 ## Edit on iPhone or iPad
 

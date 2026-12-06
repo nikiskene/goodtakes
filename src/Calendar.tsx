@@ -82,7 +82,7 @@ export default function Calendar({ workspaceId, campaignId, channels, refresh = 
 
   const ordered = drafts?.slice().sort((a, b) => (a.planned_date ?? '').localeCompare(b.planned_date ?? ''))
 
-  return <section className="stack">
+  return <section className="stack" id={campaignId ? 'campaign-posts' : undefined}>
     {campaignId ? <div className="section-heading campaign-heading"><h2>Campaign posts</h2>
       <button className="primary" disabled={creating || drafts === null} onClick={() => {
         const id = draftId ?? crypto.randomUUID()

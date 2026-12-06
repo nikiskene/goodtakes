@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { calendarError, downloadSource, saveGeneratedDraft, type Campaign } from './calendar-store'
-import { collectEvidence, evidenceKind, generatePosts, quoteCard, type Evidence, type GeneratedPost, type CampaignReel } from './campaign-generation'
+import { calendarError, downloadSource, listCreativeBatches, saveCreativeBatch, saveGeneratedDraft, type Campaign, type SourceReview } from './calendar-store'
+import { collectEvidence, evidenceKind, generatePosts, jpegThumbnail, quoteCard, type GeneratedPost, type CampaignReel } from './campaign-generation'
 
-type Proposal = GeneratedPost & { id: string; visual?: string }
+type Proposal = GeneratedPost & { id: string }
+type Batch = { posts: Proposal[]; names: string[]; language: string; style: string; createdAt: string }
 const formats = { text: 'Written post', quote: 'Quote visual', reel: 'Reel' }
 
-function ProposalCard({ proposal, sourceName, onSave, onEdit }: {
+function ProposalCard({ proposal, sourceName, photo, style, campaignId, onSave, onEdit }: {
   proposal: Proposal
   sourceName: string
+  photo: string | undefined
+  style: string
+  campaignId: string
   onSave: (copy: string) => Promise<void>
   onEdit: (copy: string) => Promise<void>
 }) {
@@ -15,6 +19,18 @@ function ProposalCard({ proposal, sourceName, onSave, onEdit }: {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [visual, setVisual] = useState('')
+  useEffect(() => {
+    if (proposal.format !== 'quote') return
+    let active = true
+    const background = photo ? downloadSource(campaignId, photo).then(jpegThumbnail).catch(() => undefined)
+      : Promise.resolve(undefined)
+    void background.then(image => quoteCard(proposal.quote, proposal.attribution, image, style)).then(
+      result => { if (active) setVisual(result) },
+      failure => { if (active) setStatus(calendarError(failure)) },
+    )
+    return () => { active = false }
+  }, [proposal, photo, style, campaignId])
 
   async function run(task: () => Promise<void>) {
     if (busy) return
@@ -28,7 +44,7 @@ function ProposalCard({ proposal, sourceName, onSave, onEdit }: {
   return <article className="surface stack">
     <div><p>{proposal.channel} · {formats[proposal.format]}</p><h3>{proposal.title}</h3></div>
     {sourceName && <p>Source · {sourceName}</p>}
-    {proposal.format === 'quote' && proposal.visual && <img className="generated-visual" src={proposal.visual}
+    {proposal.format === 'quote' && visual && <img className="generated-visual" src={visual}
       alt={proposal.attribution ? `${proposal.quote} — ${proposal.attribution}` : proposal.quote} />}
     {proposal.format === 'reel' && <p>Suggested excerpt · {proposal.start.toFixed(1)}–{proposal.end.toFixed(1)} seconds</p>}
     <label>Post copy<textarea rows={5} value={copy} disabled={saved || busy} onChange={event => setCopy(event.target.value)} /></label>
@@ -38,35 +54,48 @@ function ProposalCard({ proposal, sourceName, onSave, onEdit }: {
         setSaved(true)
         setStatus('Added to campaign posts.')
       })}>{saved ? 'Draft added' : 'Add post draft'}</button>
-      {proposal.visual && <a className="web-download" href={proposal.visual} download="goodtake-quote.png">Download visual</a>}
+      {visual && <a className="web-download" href={visual} download="goodtake-quote.png">Download visual</a>}
       {proposal.format === 'reel' && <button disabled={busy} onClick={() => void run(() => onEdit(copy))}>Open suggested cut</button>}
     </div>
     {status && <p role="status">{status}</p>}
   </article>
 }
 
-export default function CampaignGeneration({ workspaceId, campaign, files, sourceBusy, onSaved, onEditReel }: {
+export default function CampaignGeneration({ workspaceId, campaign, files, reviews, sourceBusy, onSaved, onEditReel }: {
   workspaceId: string
   campaign: Campaign
   files: string[]
+  reviews: SourceReview[]
   sourceBusy: boolean
   onSaved: () => void
   onEditReel: (files?: File[], cut?: CampaignReel) => void
 }) {
   const [language, setLanguage] = useState('english')
-  const [generatedLanguage, setGeneratedLanguage] = useState('english')
   const [selected, setSelected] = useState<string[] | null>(null)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
   const [skipped, setSkipped] = useState<string[]>([])
-  const [proposals, setProposals] = useState<Proposal[]>([])
-  const [sources, setSources] = useState<{ evidence: Evidence[]; names: string[] }>({ evidence: [], names: [] })
+  const [batches, setBatches] = useState<Batch[] | null>(null)
+  const [batchIndex, setBatchIndex] = useState(0)
+  const batch = batches?.[batchIndex]
+  const proposals = batch?.posts ?? []
+  const sourceName = (id: string) => id === 'notes' ? 'Campaign notes' : id ? batch?.names[Number(id)]?.slice(37) : ''
   const job = useRef<AbortController | null>(null)
-  const supported = files.filter(evidenceKind)
-  const included = selected?.filter(name => supported.includes(name)) ?? supported.slice(0, 8)
+  const supported = files.filter(name => evidenceKind(name) && !reviews.some(item =>
+    item.object_name === name && item.relevance === 'exclude'))
+  const preferred = [...supported].sort((a, b) => Number(reviews.some(item => item.object_name === b && item.relevance === 'include'))
+    - Number(reviews.some(item => item.object_name === a && item.relevance === 'include')))
+  const included = selected?.filter(name => supported.includes(name)) ?? preferred.slice(0, 8)
   const hasRecording = included.some(name => ['audio', 'video'].includes(evidenceKind(name) ?? ''))
 
-  useEffect(() => () => job.current?.abort(), [])
+  useEffect(() => {
+    let active = true
+    void listCreativeBatches(campaign.id).then(
+      result => { if (active) setBatches(result) },
+      error => { if (active) setError(calendarError(error)) },
+    )
+    return () => { active = false; job.current?.abort() }
+  }, [campaign.id])
 
   async function generate() {
     if (job.current) return
@@ -82,16 +111,19 @@ export default function CampaignGeneration({ workspaceId, campaign, files, sourc
       controller.signal.throwIfAborted()
       setSkipped(unreadable)
       setProgress('Drafting campaign posts…')
-      const posts = await generatePosts(campaign.id, evidence, controller.signal)
-      const rendered = await Promise.all(posts.map(async proposal => {
-        const image = evidence.find(source => source.id === proposal.source)?.image
-        const visual = proposal.format === 'quote' ? await quoteCard(proposal.quote, proposal.attribution, image) : undefined
-        return { ...proposal, id: crypto.randomUUID(), visual }
-      }))
+      const tagged = evidence.map(source => {
+        const review = reviews.find(item => item.object_name === included[Number(source.id)])
+        return { ...source, location: review?.location, speaker: review?.speaker, relevance: review?.relevance, summary: review?.summary }
+      })
+      const posts = await generatePosts(campaign.id, tagged, controller.signal)
+      const next = {
+        posts: posts.map(post => ({ ...post, id: crypto.randomUUID() })),
+        names: included, language, style: campaign.strategy.visualStyle ?? 'mat', createdAt: new Date().toISOString(),
+      }
+      await saveCreativeBatch(campaign.id, crypto.randomUUID(), next)
       controller.signal.throwIfAborted()
-      setSources({ evidence, names: included })
-      setGeneratedLanguage(language)
-      setProposals(rendered)
+      setBatches(current => [next, ...(current ?? [])])
+      setBatchIndex(0)
     } catch (failure) {
       if (!controller.signal.aborted) setError(calendarError(failure))
     } finally {
@@ -100,10 +132,10 @@ export default function CampaignGeneration({ workspaceId, campaign, files, sourc
     }
   }
 
-  return <section className="surface stack">
-    <h2>Generate posts</h2>
+  return <section id="campaign-creatives" className="surface stack">
+    <h2>Creatives</h2>
     <p>GoodTake sends saved notes, readable text, thumbnails, and transcripts to OpenAI to draft posts. It transcribes recordings on this device. Choose up to eight files per run.</p>
-    {files.length > supported.length && <p>Generation supports photos, text notes, subtitle files, and supported audio and video. Other uploads stay in Source material.</p>}
+    {files.some(name => !evidenceKind(name)) && <p>Generation supports photos, text notes, subtitle files, and supported audio and video. Other uploads stay in Source material.</p>}
     {supported.length > 0 && <details>
       <summary>Included files ({included.length})</summary>
       <ul className="campaign-source-list">{supported.map(name => <li key={name}><label className="check">
@@ -125,21 +157,27 @@ export default function CampaignGeneration({ workspaceId, campaign, files, sourc
     {progress && <p role="status">{progress}</p>}
     {skipped.length > 0 && <p role="status">Could not read: {skipped.join(', ')}.</p>}
     {error && <p role="alert">{error}</p>}
+    {batches && batches.length > 1 && <label>Creative batches<select value={batchIndex}
+      onChange={event => setBatchIndex(Number(event.target.value))}>
+      {batches.map((item, index) => <option value={index} key={item.posts[0].id}>
+        {new Date(item.createdAt).toLocaleString()} · {item.posts.length} posts
+      </option>)}
+    </select></label>}
     {proposals.length > 0 && <div className="campaign-grid">
       {proposals.map(proposal => <ProposalCard key={proposal.id} proposal={proposal}
-        sourceName={sources.evidence.find(item => item.id === proposal.source)?.name
-          || (proposal.format === 'quote' ? sources.evidence.find(item => item.id === proposal.quoteSource)?.name
-            || (proposal.quoteSource === 'notes' ? 'Campaign notes' : '') : '')}
+        sourceName={sourceName(proposal.source) || (proposal.format === 'quote' ? sourceName(proposal.quoteSource) : '') || ''}
+        campaignId={campaign.id} style={batch?.style ?? 'mat'}
+        photo={proposal.format === 'quote' && proposal.source ? batch?.names[Number(proposal.source)] : undefined}
         onSave={async copy => {
           await saveGeneratedDraft(workspaceId, campaign.id, proposal.id, { ...proposal, copy })
           onSaved()
         }}
         onEdit={async copy => {
           if (proposal.format !== 'reel') return
-          const name = sources.names[Number(proposal.source)]
+          const name = batch?.names[Number(proposal.source)]
           if (!name) throw new Error('The original clip could not be found.')
           onEditReel([await downloadSource(campaign.id, name)], {
-            start: proposal.start, end: proposal.end, language: generatedLanguage,
+            start: proposal.start, end: proposal.end, language: batch?.language ?? language,
             post: { title: proposal.title, channel: proposal.channel, copy },
           })
         }} />)}
