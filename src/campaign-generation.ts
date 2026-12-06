@@ -20,7 +20,7 @@ export type GeneratedPost = {
 } & ({ format: 'text' } | { format: 'quote'; quote: string; quoteSource: string; attribution: string }
   | ({ format: 'reel' } & SuggestedCut))
 
-function jpegThumbnail(file: File) {
+export function jpegThumbnail(file: File) {
   return new Promise<string>((resolve, reject) => {
     const url = URL.createObjectURL(file)
     const photo = new Image()
@@ -149,31 +149,38 @@ export async function generatePosts(campaignId: string, sources: Evidence[], sig
   return result.posts
 }
 
-export async function quoteCard(quote: string, attribution: string, image?: string) {
+export async function quoteCard(quote: string, attribution: string, image?: string, style = 'full') {
   const canvas = document.createElement('canvas')
   canvas.width = 1080
   canvas.height = 1350
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Could not create the quote visual.')
-  context.fillStyle = '#10281f'
+  const mat = style === 'mat'
+  const editorial = style === 'editorial'
+  context.fillStyle = mat ? '#f5eee0' : editorial ? '#24384c' : '#10281f'
   context.fillRect(0, 0, 1080, 1350)
   if (image) {
     const photo = new Image()
     photo.src = image
     await photo.decode()
-    const scale = Math.max(1080 / photo.width, 1350 / photo.height)
+    const region = mat ? { x: 85, y: 85, w: 910, h: 580 } : { x: 0, y: 0, w: 1080, h: 1350 }
+    const scale = Math.max(region.w / photo.width, region.h / photo.height)
     const width = photo.width * scale
     const height = photo.height * scale
-    context.drawImage(photo, (1080 - width) / 2, (1350 - height) / 2, width, height)
+    context.save()
+    context.beginPath()
+    context.rect(region.x, region.y, region.w, region.h)
+    context.clip()
+    context.drawImage(photo, region.x + (region.w - width) / 2, region.y + (region.h - height) / 2, width, height)
+    context.restore()
     const overlay = context.createLinearGradient(0, 0, 0, 1350)
     overlay.addColorStop(0, '#08191133')
     overlay.addColorStop(1, '#081911f5')
-    context.fillStyle = overlay
-    context.fillRect(0, 0, 1080, 1350)
+    if (!mat) { context.fillStyle = overlay; context.fillRect(0, 0, 1080, 1350) }
   }
-  const size = quote.length > 140 ? 57 : quote.length > 85 ? 69 : 83
+  const size = mat ? (quote.length > 110 ? 48 : 65) : quote.length > 140 ? 57 : quote.length > 85 ? 69 : 83
   const lineHeight = size * 1.15
-  context.font = `italic ${size}px Georgia, serif`
+  context.font = editorial ? `bold ${size}px system-ui, sans-serif` : `italic ${size}px Georgia, serif`
   const lines: string[] = []
   let line = ''
   for (const word of `“${quote}”`.split(/\s+/)) {
@@ -182,7 +189,7 @@ export async function quoteCard(quote: string, attribution: string, image?: stri
     else line = next
   }
   lines.push(line)
-  context.fillStyle = '#fff9e9'
+  context.fillStyle = mat ? '#192d26' : '#fff9e9'
   context.fillRect(110, 1080 - lines.length * lineHeight - 55, 96, 7)
   lines.forEach((value, index) => context.fillText(value, 110, 1080 - (lines.length - 1 - index) * lineHeight, 860))
   if (attribution) {
