@@ -117,6 +117,7 @@ export default async function generateCampaign(request) {
     if (await quota.json() !== true) return reply(429, { error: 'This workspace has used its generation limit for today.' })
     if (campaign.notes.trim()) sources.push({ id: 'notes', kind: 'text', name: 'Campaign notes', text: campaign.notes.slice(0, 24000) })
     const { notes, ...brief } = campaign
+    if (brief.strategy) delete brief.strategy.affinityFrame
     const input = [{ type: 'input_text', text: JSON.stringify({ brief, sources: sources.map(({ image, ...source }) => source) }) }]
     for (const source of sources) {
       if (source.image) input.push({ type: 'input_text', text: `Image from source ${source.id}` },

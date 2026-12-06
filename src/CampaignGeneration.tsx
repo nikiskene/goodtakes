@@ -1,18 +1,20 @@
+import { framePrefix, readFrame, renderAffinityCard } from './affinity-frame'
 import { useEffect, useRef, useState } from 'react'
-import { calendarError, downloadSource, listCreativeBatches, saveCreativeBatch, saveGeneratedDraft, type Campaign, type SourceReview } from './calendar-store'
+import { calendarError, downloadSource, listCreativeBatches, saveCreativeBatch, saveGeneratedDraft, uploadCampaignArtwork, type Campaign, type SourceReview } from './calendar-store'
 import { collectEvidence, evidenceKind, generatePosts, jpegThumbnail, quoteCard, type GeneratedPost, type CampaignReel } from './campaign-generation'
 
 type Proposal = GeneratedPost & { id: string }
-type Batch = { posts: Proposal[]; names: string[]; language: string; style: string; createdAt: string }
+type Batch = { posts: Proposal[]; names: string[]; language: string; style: string; affinityFrame?: string; createdAt: string }
 const formats = { text: 'Written post', quote: 'Quote visual', reel: 'Reel' }
 
-function ProposalCard({ proposal, sourceName, photo, style, campaignId, onSave, onEdit }: {
+function ProposalCard({ proposal, sourceName, photo, style, affinityFrame, campaignId, onSave, onEdit }: {
   proposal: Proposal
   sourceName: string
   photo: string | undefined
   style: string
+  affinityFrame?: string
   campaignId: string
-  onSave: (copy: string) => Promise<void>
+  onSave: (copy: string, visual: string) => Promise<void>
   onEdit: (copy: string) => Promise<void>
 }) {
   const [copy, setCopy] = useState(proposal.copy)
@@ -22,15 +24,28 @@ function ProposalCard({ proposal, sourceName, photo, style, campaignId, onSave, 
   const [visual, setVisual] = useState('')
   useEffect(() => {
     if (proposal.format !== 'quote') return
+    const { quote, attribution } = proposal
     let active = true
-    const background = photo ? downloadSource(campaignId, photo).then(jpegThumbnail).catch(() => undefined)
-      : Promise.resolve(undefined)
-    void background.then(image => quoteCard(proposal.quote, proposal.attribution, image, style)).then(
+    let archivedUrl = ''
+    const frame = readFrame(affinityFrame)
+    async function render() {
+      if (frame) {
+        const archive = await downloadSource(campaignId, `${framePrefix}creative-${proposal.id}.png`).catch(() => null)
+        if (archive && active) {
+          archivedUrl = URL.createObjectURL(archive)
+          return archivedUrl
+        }
+      }
+      const image = photo ? await downloadSource(campaignId, photo).then(jpegThumbnail).catch(() => undefined) : undefined
+      if (!frame) return quoteCard(quote, attribution, image, style)
+      return renderAffinityCard(frame, await downloadSource(campaignId, frame.asset), quote, attribution, image)
+    }
+    void render().then(
       result => { if (active) setVisual(result) },
       failure => { if (active) setStatus(calendarError(failure)) },
     )
-    return () => { active = false }
-  }, [proposal, photo, style, campaignId])
+    return () => { active = false; if (archivedUrl) URL.revokeObjectURL(archivedUrl) }
+  }, [proposal, photo, style, affinityFrame, campaignId])
 
   async function run(task: () => Promise<void>) {
     if (busy) return
@@ -49,8 +64,8 @@ function ProposalCard({ proposal, sourceName, photo, style, campaignId, onSave, 
     {proposal.format === 'reel' && <p>Suggested excerpt · {proposal.start.toFixed(1)}–{proposal.end.toFixed(1)} seconds</p>}
     <label>Post copy<textarea rows={5} value={copy} disabled={saved || busy} onChange={event => setCopy(event.target.value)} /></label>
     <div className="actions">
-      <button className="primary" disabled={busy || saved || !copy.trim()} onClick={() => void run(async () => {
-        await onSave(copy)
+      <button className="primary" disabled={busy || saved || !copy.trim() || Boolean(affinityFrame && proposal.format === 'quote' && !visual)} onClick={() => void run(async () => {
+        await onSave(copy, visual)
         setSaved(true)
         setStatus('Added to campaign posts.')
       })}>{saved ? 'Draft added' : 'Add post draft'}</button>
@@ -118,7 +133,7 @@ export default function CampaignGeneration({ workspaceId, campaign, files, revie
       const posts = await generatePosts(campaign.id, tagged, controller.signal)
       const next = {
         posts: posts.map(post => ({ ...post, id: crypto.randomUUID() })),
-        names: included, language, style: campaign.strategy.visualStyle ?? 'mat', createdAt: new Date().toISOString(),
+        names: included, language, style: campaign.strategy.visualStyle ?? 'mat', affinityFrame: campaign.strategy.affinityFrame, createdAt: new Date().toISOString(),
       }
       await saveCreativeBatch(campaign.id, crypto.randomUUID(), next)
       controller.signal.throwIfAborted()
@@ -166,9 +181,13 @@ export default function CampaignGeneration({ workspaceId, campaign, files, revie
     {proposals.length > 0 && <div className="campaign-grid">
       {proposals.map(proposal => <ProposalCard key={proposal.id} proposal={proposal}
         sourceName={sourceName(proposal.source) || (proposal.format === 'quote' ? sourceName(proposal.quoteSource) : '') || ''}
-        campaignId={campaign.id} style={batch?.style ?? 'mat'}
+        campaignId={campaign.id} style={batch?.style ?? 'mat'} affinityFrame={batch?.affinityFrame}
         photo={proposal.format === 'quote' && proposal.source ? batch?.names[Number(proposal.source)] : undefined}
-        onSave={async copy => {
+        onSave={async (copy, visual) => {
+          if (batch?.affinityFrame && visual) {
+            const png = await fetch(visual).then(response => response.blob())
+            await uploadCampaignArtwork(campaign.id, `${framePrefix}creative-${proposal.id}.png`, png)
+          }
           await saveGeneratedDraft(workspaceId, campaign.id, proposal.id, { ...proposal, copy })
           onSaved()
         }}
