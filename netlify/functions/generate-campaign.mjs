@@ -62,6 +62,37 @@ function reply(status, body) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 }
 
+function photoMatch(photo, source) {
+  let matches = 0
+  for (const tag of ['speaker', 'location']) {
+    const photoTag = normalize(photo.tags?.[tag] ?? '').toLowerCase()
+    const sourceTag = normalize(source.tags?.[tag] ?? '').toLowerCase()
+    if (!photoTag || !sourceTag) continue
+    if (photoTag !== sourceTag) return -1
+    matches += tag === 'speaker' ? 2 : 1
+  }
+  return matches
+}
+
+export function ensureQuoteVisual(posts, sources) {
+  if (posts.some(post => post.format === 'quote')) return posts
+  const byId = new Map(sources.map(source => [source.id, source]))
+  const candidates = posts.flatMap((post, index) => {
+    const source = byId.get(post.source)
+    const quote = exactExcerpt(post.evidence, source)
+    return post.format === 'text' && !post.followUp && quote ? [{ index, post, source, quote }] : []
+  })
+  const candidate = candidates.find(item => item.post.channel === 'Instagram') ?? candidates[0]
+  if (!candidate) return posts
+  const { index, post, source, quote } = candidate
+  const [photo] = sources.filter(item => item.kind === 'photo' && item.image && photoMatch(item, source) > 0)
+    .sort((a, b) => photoMatch(b, source) - photoMatch(a, source))
+  return posts.map((item, position) => position !== index ? item : {
+    ...post, format: 'quote', source: photo?.id ?? '', quoteSource: source.id,
+    quote, attribution: source.tags?.speaker?.trim().slice(0, 100) ?? '',
+  })
+}
+
 export function preparePosts(posts, channels, sources) {
   if (!Array.isArray(posts)) return []
   const byId = new Map(sources.map(source => [source.id, source]))
@@ -82,12 +113,7 @@ export function preparePosts(posts, channels, sources) {
     if (post.format === 'quote') {
       const quote = exactExcerpt(post.quote, quoteSource)
       if (!quote || (post.source && (source?.kind !== 'photo' || !source.image))) return []
-      const mismatch = ['speaker', 'location'].some(tag => {
-        const photoTag = source?.tags?.[tag]
-        const quoteTag = quoteSource.tags?.[tag]
-        return photoTag && quoteTag && normalize(photoTag).toLowerCase() !== normalize(quoteTag).toLowerCase()
-      })
-      if (mismatch) return []
+      if (source && photoMatch(source, quoteSource) < 0) return []
       const attribution = typeof post.attribution === 'string' ? normalize(post.attribution).slice(0, 100) : ''
       return [{ ...clean, format: 'quote', quoteSource: quoteSource.id, quote, evidence: quote,
         attribution: attribution && (normalize(quoteSource.text).includes(attribution) || quoteSource.tags?.speaker === attribution)
@@ -199,7 +225,7 @@ export default async function generateCampaign(request) {
         ? reply(200, { summary: parsed.summary.trim().slice(0, 2000), quotes: prepareQuotes(parsed.quotes, sources[0]) })
         : reply(422, { error: 'No usable source summary was returned.' })
     }
-    const posts = preparePosts(parsed.posts, campaign.channels, sources)
+    const posts = ensureQuoteVisual(preparePosts(parsed.posts, campaign.channels, sources), sources)
     return posts.length ? reply(200, { idea: typeof parsed.idea === 'string' ? parsed.idea.trim().slice(0, 350) : '', posts })
       : reply(422, { error: 'No suggestions could be verified against these uploads. Try a more specific transcript, photo or clip.' })
   } catch {

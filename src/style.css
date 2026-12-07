@@ -256,3 +256,14 @@ h1, h2, h3, p { margin: 0; }
   .workbench:not([data-mobile-section="posts"]) #campaign-posts,
   .workbench:not([data-mobile-section="distribution"]) #campaign-distribution { display: none; }
 }
+
+.creative-stage {
+  display: inline-block;
+  margin: 0 0 .45rem;
+  padding: .3rem .6rem;
+  border-radius: 999px;
+  background: #19332a;
+  color: #fffcf6;
+  font-weight: 700;
+}
+.creative-frame-status { color: var(--muted); font-size: .9rem; }

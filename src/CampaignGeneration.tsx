@@ -6,6 +6,7 @@ import { collectEvidence, evidenceKind, generatePosts, jpegThumbnail, quoteCard,
 
 type Proposal = GeneratedPost & { id: string }
 type Batch = { idea?: string; posts: Proposal[]; names: string[]; language: string; style: string; affinityFrame?: string; createdAt: string }
+const stageLabels = ['Observation', 'Question', 'Relate', 'Flip to ego', 'Suggest', 'Verify', 'Close']
 const formats = { text: 'Written post', quote: 'Quote visual', reel: 'Reel' }
 
 function ProposalCard({ proposal, sourceName, sourceTags, photo, style, affinityFrame, campaignId, onSave, onEdit }: {
@@ -25,6 +26,8 @@ function ProposalCard({ proposal, sourceName, sourceTags, photo, style, affinity
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [visual, setVisual] = useState('')
+  const [visualError, setVisualError] = useState('')
+  const stage = proposal.stage ? stageLabels.indexOf(proposal.stage) + 1 : 0
   useEffect(() => {
     if (proposal.format !== 'quote' || followUp) return
     const { quote, attribution } = proposal
@@ -45,7 +48,7 @@ function ProposalCard({ proposal, sourceName, sourceTags, photo, style, affinity
     }
     void render().then(
       result => { if (active) setVisual(result) },
-      failure => { if (active) setStatus(calendarError(failure)) },
+      failure => { if (active) setVisualError(calendarError(failure)) },
     )
     return () => { active = false; if (archivedUrl) URL.revokeObjectURL(archivedUrl) }
   }, [proposal, photo, style, affinityFrame, campaignId, followUp])
@@ -60,7 +63,9 @@ function ProposalCard({ proposal, sourceName, sourceTags, photo, style, affinity
   }
 
   return <article className="surface stack">
-    <div><p>{proposal.stage && `${proposal.stage} · `}{proposal.channel} · {followUp ? 'Private follow-up' : formats[proposal.format]}</p>
+    <div>
+      {stage > 0 && <p className="creative-stage">Stage {stage} · {proposal.stage}</p>}
+      <p>{proposal.channel} · {followUp ? 'Private follow-up' : formats[proposal.format]}</p>
       <h3>{proposal.title}</h3></div>
     {sourceName && <p>Source · {sourceName}{sourceTags && ` · ${sourceTags}`}</p>}
     {proposal.evidence && <blockquote>{proposal.evidence}</blockquote>}
@@ -69,6 +74,12 @@ function ProposalCard({ proposal, sourceName, sourceTags, photo, style, affinity
     {followUp && <p>{proposal.stage === 'Verify'
       ? 'Use only after someone has expressed interest.'
       : 'Use only after the person confirms the next step.'}</p>}
+    {proposal.format === 'quote' && !followUp && <p className="creative-frame-status">
+      {readFrame(affinityFrame) ? 'Campaign frame' : 'Built-in quote style'}
+    </p>}
+    {proposal.format === 'quote' && !followUp && !visual && <p role={visualError ? 'alert' : 'status'}>
+      {visualError ? `Could not render quote visual. ${visualError}` : 'Rendering quote visual…'}
+    </p>}
     {proposal.format === 'quote' && visual && <img className="generated-visual" src={visual}
       alt={proposal.attribution ? `${proposal.quote} — ${proposal.attribution}` : proposal.quote} />}
     {proposal.format === 'reel' && <p>Suggested excerpt · {proposal.start.toFixed(1)}–{proposal.end.toFixed(1)} seconds</p>}
@@ -77,7 +88,7 @@ function ProposalCard({ proposal, sourceName, sourceTags, photo, style, affinity
       {followUp ? <button type="button" disabled={!copy.trim()} onClick={() => void run(async () => {
         await navigator.clipboard.writeText(copy)
         setStatus('Follow-up copied.')
-      })}>Copy follow-up</button> : <button className="primary" disabled={busy || saved || !copy.trim() || Boolean(affinityFrame && proposal.format === 'quote' && !visual)} onClick={() => void run(async () => {
+      })}>Copy follow-up</button> : <button className="primary" disabled={busy || saved || !copy.trim() || (proposal.format === 'quote' && !visual)} onClick={() => void run(async () => {
         await onSave(copy, visual)
         setSaved(true)
         setStatus('Added to campaign posts.')
@@ -191,6 +202,10 @@ export default function CampaignGeneration({ workspaceId, campaign, files, revie
         {new Date(item.createdAt).toLocaleString()} · {item.posts.length} posts
       </option>)}
     </select></label>}
+    {batch && <p className="creative-frame-status">
+      {readFrame(batch.affinityFrame) ? 'This batch uses the saved campaign frame.' : 'This batch uses a built-in quote style.'}
+      {!proposals.some(post => post.format === 'quote') && ' This batch has no quote visual. Select a readable transcript or recording and generate another batch.'}
+    </p>}
     {batch?.idea && <p><strong>Campaign idea</strong> {batch.idea}</p>}
     {proposals.length > 0 && <div className="campaign-grid">
       {proposals.map(proposal => {
