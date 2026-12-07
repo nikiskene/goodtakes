@@ -165,12 +165,12 @@ export async function saveGeneratedDraft(
 }
 
 export type SourceReview = {
-  object_name: string; location: string; speaker: string; relevance: 'unreviewed' | 'include' | 'exclude'; summary: string
+  object_name: string; location: string; speaker: string; relevance: 'unreviewed' | 'include' | 'exclude'; summary: string; quotes: string[]
 }
 
 export async function listSourceReviews(campaignId: string): Promise<SourceReview[]> {
   const { data, error } = await client().from('goodtake_source_reviews')
-    .select('object_name, location, speaker, relevance, summary').eq('campaign_id', campaignId)
+    .select('object_name, location, speaker, relevance, summary, quotes').eq('campaign_id', campaignId)
   if (error) throw error
   return data
 }

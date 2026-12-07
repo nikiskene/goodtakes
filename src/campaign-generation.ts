@@ -11,12 +11,16 @@ export type Evidence = {
   text?: string
   duration?: number
   image?: string
+  quotes?: string[]
 }
 export type GeneratedPost = {
   title: string
   channel: string
   copy: string
   source: string
+  stage?: string
+  followUp?: boolean
+  evidence?: string
 } & ({ format: 'text' } | { format: 'quote'; quote: string; quoteSource: string; attribution: string }
   | ({ format: 'reel' } & SuggestedCut))
 
@@ -159,10 +163,10 @@ async function requestGeneration(campaignId: string, sources: Evidence[], signal
   return result
 }
 
-export async function generatePosts(campaignId: string, sources: Evidence[], signal: AbortSignal): Promise<GeneratedPost[]> {
+export async function generatePosts(campaignId: string, sources: Evidence[], signal: AbortSignal): Promise<{ idea: string; posts: GeneratedPost[] }> {
   const result = await requestGeneration(campaignId, sources, signal, 'posts')
   if (!Array.isArray(result.posts)) throw new Error('No campaign posts were returned.')
-  return result.posts
+  return { idea: typeof result.idea === 'string' ? result.idea : '', posts: result.posts }
 }
 
 export async function summarizeSource(campaignId: string, objectName: string, language: string, progress: (message: string) => void) {
@@ -173,7 +177,8 @@ export async function summarizeSource(campaignId: string, objectName: string, la
   progress('Writing source summary…')
   const result = await requestGeneration(campaignId, sources, signal, 'summary')
   if (typeof result.summary !== 'string' || !result.summary.trim()) throw new Error('No source summary was returned.')
-  return result.summary as string
+  const quotes: string[] = Array.isArray(result.quotes) ? result.quotes.filter((quote: unknown) => typeof quote === 'string') : []
+  return { summary: result.summary as string, quotes }
 }
 
 export async function quoteCard(quote: string, attribution: string, image?: string, style = 'full') {
