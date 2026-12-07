@@ -1,9 +1,27 @@
+import '@fontsource/dm-sans/latin-600.css'
+import '@fontsource/dm-sans/latin-ext-600.css'
+import '@fontsource/playfair-display/latin-600.css'
+import '@fontsource/playfair-display/latin-ext-600.css'
+import '@fontsource/archivo/latin-600.css'
+import '@fontsource/archivo/latin-ext-600.css'
+import '@fontsource/crimson-text/latin-600.css'
+import '@fontsource/crimson-text/latin-ext-600.css'
+
+export const headlineFonts = {
+  serif: { label: 'Georgia', family: 'Georgia, serif', web: false },
+  'sans-serif': { label: 'System sans', family: 'system-ui, sans-serif', web: false },
+  playfair: { label: 'Playfair Display', family: '"Playfair Display", Georgia, serif', web: true },
+  crimson: { label: 'Crimson Text', family: '"Crimson Text", Georgia, serif', web: true },
+  'dm-sans': { label: 'DM Sans', family: '"DM Sans", sans-serif', web: true },
+  archivo: { label: 'Archivo', family: 'Archivo, sans-serif', web: true },
+} as const
+
 export type Frame = {
   asset: string
   photo: number[]
   quote: number[]
   color: string
-  font: 'serif' | 'sans-serif'
+  font: keyof typeof headlineFonts
 }
 
 export const framePrefix = 'goodtake-frame-'
@@ -15,7 +33,7 @@ export function readFrame(value?: string): Frame | undefined {
   try {
     const frame = JSON.parse(value ?? '') as Frame
     if (!frame.asset?.startsWith(framePrefix) || !/^goodtake-frame-[a-f0-9-]+\.png$/.test(frame.asset)
-      || !/^#[a-f0-9]{6}$/i.test(frame.color) || !['serif', 'sans-serif'].includes(frame.font)) return
+      || !/^#[a-f0-9]{6}$/i.test(frame.color) || !Object.hasOwn(headlineFonts, frame.font)) return
     const valid = (box: number[]) => Array.isArray(box) && box.length === 4
       && box.every(n => Number.isInteger(n) && n >= 0 && n <= 100)
       && box[2] >= 5 && box[3] >= 5 && box[0] + box[2] <= 100 && box[1] + box[3] <= 100
@@ -70,9 +88,11 @@ export async function renderAffinityCard(frame: Frame, overlay: Blob, quote: str
   const [left, top, width, height] = frame.quote.map((n, i) => n * (i % 2 ? 13.5 : 10.8))
   const words = `“${quote}”`.split(/\s+/)
   let lines: string[] = []
+  const font = headlineFonts[frame.font]
+  if (font.web) await document.fonts.load(`600 84px ${font.family}`, words.join(' '))
   let fontSize = 84
   for (; fontSize > 12; fontSize -= 2) {
-    context.font = `600 ${fontSize}px ${frame.font === 'serif' ? 'Georgia, serif' : 'system-ui, sans-serif'}`
+    context.font = `600 ${fontSize}px ${font.family}`
     lines = []
     let line = ''
     for (const word of words) {
