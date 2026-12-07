@@ -10,6 +10,9 @@ import {
   type Campaign, type CampaignFields, type SourceReview,
 } from './calendar-store'
 
+const sections = { material: 'Material', creatives: 'Creatives', posts: 'Posts', distribution: 'Distribution' } as const
+type Section = keyof typeof sections
+
 const empty: CampaignFields = { name: '', description: '', goal: '', channels: [], notes: '', strategy: {} }
 
 const questions = [
@@ -274,8 +277,8 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved, s
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}
   </section>
-  <AffinityFrame campaignId={campaign.id} savedFrame={campaign.strategy.affinityFrame}
-    photos={files.filter(name => evidenceKind(name) === 'photo')} onSave={saveFrame} />
+  <div className="workbench-frame"><AffinityFrame campaignId={campaign.id} savedFrame={campaign.strategy.affinityFrame}
+    photos={files.filter(name => evidenceKind(name) === 'photo')} onSave={saveFrame} /></div>
   <CampaignGeneration workspaceId={workspaceId} campaign={campaign} files={files} reviews={reviews} sourceBusy={busy} onSaved={onDraftSaved} onEditReel={editReel} />
   </>
 }
@@ -288,6 +291,7 @@ export default function Campaigns({ workspaceId, campaignId, onSelect, onEditRee
   onEditReel: (campaign: Campaign, files?: File[], cut?: CampaignReel) => void
 }) {
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null)
+  const [mobileView, setMobileView] = useState<{ campaignId: string; section: Section } | null>(null)
   const [form, setForm] = useState<'new' | 'edit' | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -325,7 +329,9 @@ export default function Campaigns({ workspaceId, campaignId, onSelect, onEditRee
     }} cancel={() => setForm(null)} />
   </section>
 
-  if (current) return <section className="stack workbench">
+  if (current) {
+    const section = mobileView?.campaignId === current.id ? mobileView.section : 'material'
+    return <section className="stack workbench" data-mobile-section={section}>
     <div className="actions"><button onClick={() => onSelect(null)}>All campaigns</button>
       <button onClick={() => setForm('edit')}>Edit brief</button></div>
     <div className="stack workbench-header">
@@ -336,10 +342,15 @@ export default function Campaigns({ workspaceId, campaignId, onSelect, onEditRee
       <p>{current.channels.join(' · ')}</p>
     </div>
     <nav className="workbench-nav" aria-label="Campaign sections">
-      <a href="#campaign-material">Material</a>
-      <a href="#campaign-creatives">Creatives</a>
-      <a href="#campaign-posts">Posts</a>
-      <a href="#campaign-distribution">Distribution</a>
+      {Object.entries(sections).map(([id, label]) => <a key={id} href={`#campaign-${id}`}>{label}</a>)}
+    </nav>
+    <nav className="workbench-mobile-nav" aria-label="Campaign sections">
+      {(Object.keys(sections) as Section[]).map(id => <button key={id} type="button" aria-pressed={section === id}
+        aria-controls={`campaign-${id}`}
+        onClick={() => {
+          setMobileView({ campaignId: current.id, section: id })
+          window.scrollTo({ top: 0 })
+        }}>{sections[id]}</button>)}
     </nav>
     <Materials key={current.id} workspaceId={workspaceId} campaign={current}
       onDraftSaved={() => setDraftVersion(value => value + 1)}
@@ -353,6 +364,7 @@ export default function Campaigns({ workspaceId, campaignId, onSelect, onEditRee
     <Calendar key={current.id} workspaceId={workspaceId} campaignId={current.id} channels={current.channels} refresh={draftVersion + refresh} />
     <Distribution campaign={current} />
   </section>
+  }
 
   return <section className="stack">
     <div className="section-heading campaign-heading">
@@ -365,7 +377,7 @@ export default function Campaigns({ workspaceId, campaignId, onSelect, onEditRee
         <h2>{campaign.name}</h2>
         {(campaign.goal || campaign.description) && <p>{campaign.goal || campaign.description}</p>}
         <p>{campaign.channels.join(' · ')}</p>
-        <button onClick={() => onSelect(campaign.id)} aria-label={`Open ${campaign.name}`}>Open campaign</button>
+        <button onClick={() => { setMobileView(null); onSelect(campaign.id); window.scrollTo({ top: 0 }) }} aria-label={`Open ${campaign.name}`}>Open campaign</button>
       </article>)}
     </div>
   </section>
