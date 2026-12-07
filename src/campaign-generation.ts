@@ -88,6 +88,16 @@ export function evidenceKind(name: string): Evidence['kind'] | null {
   return null
 }
 
+async function sourceText(file: File) {
+  if (file.size <= 10000) return (await file.text()).slice(0, 10000)
+  // Sample across long sources so the introduction does not dominate the available context.
+  const chunks = await Promise.all([0, .25, .5, .75, 1].map(fraction => {
+    const start = Math.floor((file.size - 1900) * fraction)
+    return file.slice(start, start + 1900).text()
+  }))
+  return chunks.join('\n[… omitted …]\n')
+}
+
 export async function collectEvidence(
   campaignId: string, names: string[], language: string, progress: (message: string) => void,
   signal: AbortSignal,
@@ -109,7 +119,7 @@ export async function collectEvidence(
         signal.throwIfAborted()
         const common = { id: String(index), name: label, kind }
         if (kind === 'text') {
-          sources.push({ ...common, text: await file.slice(0, 40000).text().then(text => text.slice(0, 10000)) })
+          sources.push({ ...common, text: await sourceText(file) })
         } else if (kind === 'photo') {
           sources.push({ ...common, image: await jpegThumbnail(file) })
         } else {
@@ -133,20 +143,37 @@ export async function collectEvidence(
   }
 }
 
-export async function generatePosts(campaignId: string, sources: Evidence[], signal: AbortSignal): Promise<GeneratedPost[]> {
+async function requestGeneration(campaignId: string, sources: Evidence[], signal: AbortSignal, mode: string) {
   const session = await cloud?.auth.getSession()
   const token = session?.data.session?.access_token
   if (!token) throw new Error('Sign in to generate posts.')
   const response = await fetch('/.netlify/functions/generate-campaign', {
     method: 'POST', signal,
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ campaignId, sources }),
+    body: JSON.stringify({ campaignId, sources, mode }),
   })
   const result = await response.json().catch(() => null)
-  if (!response.ok || !Array.isArray(result?.posts)) {
+  if (!response.ok || !result) {
     throw new Error(result?.error || 'Campaign generation is unavailable.')
   }
+  return result
+}
+
+export async function generatePosts(campaignId: string, sources: Evidence[], signal: AbortSignal): Promise<GeneratedPost[]> {
+  const result = await requestGeneration(campaignId, sources, signal, 'posts')
+  if (!Array.isArray(result.posts)) throw new Error('No campaign posts were returned.')
   return result.posts
+}
+
+export async function summarizeSource(campaignId: string, objectName: string, language: string, progress: (message: string) => void) {
+  const signal = AbortSignal.timeout(240000)
+  const { sources } = await collectEvidence(campaignId, [objectName], language, progress, signal)
+  const [source] = sources
+  if (!source || (!source.text?.trim() && !source.image)) throw new Error('Could not read enough of this file to summarize it.')
+  progress('Writing source summary…')
+  const result = await requestGeneration(campaignId, sources, signal, 'summary')
+  if (typeof result.summary !== 'string' || !result.summary.trim()) throw new Error('No source summary was returned.')
+  return result.summary as string
 }
 
 export async function quoteCard(quote: string, attribution: string, image?: string, style = 'full') {

@@ -41,7 +41,7 @@ select to_regclass('public.goodtake_source_reviews') as source_reviews,
 
 Campaign briefs include audience, offer, differentiation, Know / Think / Feel / Do, objections, proof, and timing. The distribution section opens the publishing tools for selected channels. Choose Ads Manager for click-to-WhatsApp ads or WhatsApp Manager for opt-in messages. The handoffs leave account selection and publishing in each platform.
 
-Source reviews are private to the campaign and save location, speaker, summary, and relevance. GoodTake previews readable text on upload, and names the type of media files for review. Mark material Include to prioritize it, or Exclude to keep it out of generation. Full content analysis happens at generation time. The campaign stores creative batches automatically, including the visual style and source references, so quote images can be rendered again after reload. Edited post copy and exported reels are saved through the existing campaign-post controls.
+Source reviews are private to the campaign and save location, speaker, summary, and relevance. Open a source and select Generate source summary to draft a campaign-relevant synthesis from the file, then choose Save review. Long text is sampled across the file. Mark material Include to prioritize it, or Exclude to keep it out of generation. Full content analysis happens at generation time. The campaign stores creative batches automatically, including the visual style and source references, so quote images can be rendered again after reload. Edited post copy and exported reels are saved through the existing campaign-post controls.
 
 ## Edit on iPhone or iPad
 

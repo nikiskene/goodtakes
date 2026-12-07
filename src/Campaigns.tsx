@@ -3,7 +3,7 @@ import { framePrefix } from './affinity-frame'
 import { useEffect, useState, type FormEvent } from 'react'
 import Calendar from './Calendar'
 import CampaignGeneration from './CampaignGeneration'
-import { evidenceKind, type CampaignReel } from './campaign-generation'
+import { evidenceKind, summarizeSource, type CampaignReel } from './campaign-generation'
 import {
   CHANNELS, calendarError, downloadSource, listCampaigns, listSources, listSourceReviews, saveCampaign, saveCampaignNotes, saveSourceReview, uploadSource,
   type Campaign, type CampaignFields, type SourceReview,
@@ -28,12 +28,14 @@ function emptyReview(name: string): SourceReview {
   return { object_name: name, location: '', speaker: '', relevance: 'unreviewed', summary: '' }
 }
 
-function SourceReviewForm({ initial, save }: {
-  initial: SourceReview; save: (review: SourceReview) => Promise<void>
+function SourceReviewForm({ campaignId, initial, save }: {
+  campaignId: string; initial: SourceReview; save: (review: SourceReview) => Promise<void>
 }) {
   const [review, setReview] = useState(initial)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [language, setLanguage] = useState('english')
+  const kind = evidenceKind(initial.object_name)
   return <details className="workbench-source">
     <summary>{initial.relevance === 'unreviewed' ? 'Review source' : initial.relevance === 'include' ? 'Included' : 'Excluded'}</summary>
     <div className="stack">
@@ -45,6 +47,21 @@ function SourceReviewForm({ initial, save }: {
       <label>Campaign relevance<select value={review.relevance} onChange={event => setReview({ ...review, relevance: event.target.value as SourceReview['relevance'] })}>
         <option value="unreviewed">Needs review</option><option value="include">Include</option><option value="exclude">Exclude</option>
       </select></label>
+      {kind && <>
+        {(kind === 'video' || kind === 'audio') && <label>Recording language<select disabled={busy} value={language}
+          onChange={event => setLanguage(event.target.value)}>
+          <option value="english">English</option><option value="german">German</option>
+          <option value="spanish">Spanish</option><option value="french">French</option><option value="chinese">Chinese</option>
+        </select></label>}
+        <button disabled={busy} onClick={() => {
+          setBusy(true)
+          setStatus('Reading source…')
+          void summarizeSource(campaignId, initial.object_name, language, setStatus).then(summary => {
+            setReview(current => ({ ...current, summary }))
+            setStatus('Summary ready. Review it and select Save review to keep it.')
+          }, failure => setStatus(calendarError(failure))).finally(() => setBusy(false))
+        }}>Generate source summary</button>
+      </>}
       <button disabled={busy} onClick={() => {
         setBusy(true)
         setStatus('')
@@ -192,14 +209,8 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved, s
     const problems: string[] = []
     for (const file of incoming) {
       try {
-        const name = await uploadSource(campaign.id, file)
+        await uploadSource(campaign.id, file)
         saved += 1
-        const review = emptyReview(name)
-        const kind = evidenceKind(name)
-        review.summary = kind === 'text'
-          ? (await file.slice(0, 3000).text()).trim().slice(0, 650)
-          : `${kind ?? 'File'} · ${file.name}`
-        await storeReview(review)
       }
       catch (failure) { problems.push(calendarError(failure)) }
     }
@@ -245,7 +256,7 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved, s
         link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       })}>Download</button>
-      <SourceReviewForm initial={reviews.find(review => review.object_name === name) ?? emptyReview(name)} save={storeReview} />
+      <SourceReviewForm campaignId={campaign.id} initial={reviews.find(review => review.object_name === name) ?? emptyReview(name)} save={storeReview} />
     </li>)}</ul>}
     <div className="actions">
       <button disabled={busy} onClick={() => {
