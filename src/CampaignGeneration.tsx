@@ -1,15 +1,17 @@
+import SourcePhotoPreview from './SourcePhotoPreview'
 import { framePrefix, readFrame, renderAffinityCard } from './affinity-frame'
 import { useEffect, useRef, useState } from 'react'
 import { calendarError, downloadSource, listCreativeBatches, saveCreativeBatch, saveGeneratedDraft, uploadCampaignArtwork, type Campaign, type SourceReview } from './calendar-store'
 import { collectEvidence, evidenceKind, generatePosts, jpegThumbnail, quoteCard, type GeneratedPost, type CampaignReel } from './campaign-generation'
 
 type Proposal = GeneratedPost & { id: string }
-type Batch = { posts: Proposal[]; names: string[]; language: string; style: string; affinityFrame?: string; createdAt: string }
+type Batch = { idea?: string; posts: Proposal[]; names: string[]; language: string; style: string; affinityFrame?: string; createdAt: string }
 const formats = { text: 'Written post', quote: 'Quote visual', reel: 'Reel' }
 
-function ProposalCard({ proposal, sourceName, photo, style, affinityFrame, campaignId, onSave, onEdit }: {
+function ProposalCard({ proposal, sourceName, sourceTags, photo, style, affinityFrame, campaignId, onSave, onEdit }: {
   proposal: Proposal
   sourceName: string
+  sourceTags: string
   photo: string | undefined
   style: string
   affinityFrame?: string
@@ -17,13 +19,14 @@ function ProposalCard({ proposal, sourceName, photo, style, affinityFrame, campa
   onSave: (copy: string, visual: string) => Promise<void>
   onEdit: (copy: string) => Promise<void>
 }) {
+  const followUp = proposal.followUp === true
   const [copy, setCopy] = useState(proposal.copy)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [visual, setVisual] = useState('')
   useEffect(() => {
-    if (proposal.format !== 'quote') return
+    if (proposal.format !== 'quote' || followUp) return
     const { quote, attribution } = proposal
     let active = true
     let archivedUrl = ''
@@ -45,7 +48,7 @@ function ProposalCard({ proposal, sourceName, photo, style, affinityFrame, campa
       failure => { if (active) setStatus(calendarError(failure)) },
     )
     return () => { active = false; if (archivedUrl) URL.revokeObjectURL(archivedUrl) }
-  }, [proposal, photo, style, affinityFrame, campaignId])
+  }, [proposal, photo, style, affinityFrame, campaignId, followUp])
 
   async function run(task: () => Promise<void>) {
     if (busy) return
@@ -57,20 +60,30 @@ function ProposalCard({ proposal, sourceName, photo, style, affinityFrame, campa
   }
 
   return <article className="surface stack">
-    <div><p>{proposal.channel} · {formats[proposal.format]}</p><h3>{proposal.title}</h3></div>
-    {sourceName && <p>Source · {sourceName}</p>}
+    <div><p>{proposal.stage && `${proposal.stage} · `}{proposal.channel} · {followUp ? 'Private follow-up' : formats[proposal.format]}</p>
+      <h3>{proposal.title}</h3></div>
+    {sourceName && <p>Source · {sourceName}{sourceTags && ` · ${sourceTags}`}</p>}
+    {proposal.evidence && <blockquote>{proposal.evidence}</blockquote>}
+    {proposal.format === 'text' && photo && <SourcePhotoPreview campaignId={campaignId} name={photo} />}
+    {proposal.format === 'quote' && photo && <p>Photo · {photo.slice(37)}</p>}
+    {followUp && <p>{proposal.stage === 'Verify'
+      ? 'Use only after someone has expressed interest.'
+      : 'Use only after the person confirms the next step.'}</p>}
     {proposal.format === 'quote' && visual && <img className="generated-visual" src={visual}
       alt={proposal.attribution ? `${proposal.quote} — ${proposal.attribution}` : proposal.quote} />}
     {proposal.format === 'reel' && <p>Suggested excerpt · {proposal.start.toFixed(1)}–{proposal.end.toFixed(1)} seconds</p>}
     <label>Post copy<textarea rows={5} value={copy} disabled={saved || busy} onChange={event => setCopy(event.target.value)} /></label>
     <div className="actions">
-      <button className="primary" disabled={busy || saved || !copy.trim() || Boolean(affinityFrame && proposal.format === 'quote' && !visual)} onClick={() => void run(async () => {
+      {followUp ? <button type="button" disabled={!copy.trim()} onClick={() => void run(async () => {
+        await navigator.clipboard.writeText(copy)
+        setStatus('Follow-up copied.')
+      })}>Copy follow-up</button> : <button className="primary" disabled={busy || saved || !copy.trim() || Boolean(affinityFrame && proposal.format === 'quote' && !visual)} onClick={() => void run(async () => {
         await onSave(copy, visual)
         setSaved(true)
         setStatus('Added to campaign posts.')
-      })}>{saved ? 'Draft added' : 'Add post draft'}</button>
+      })}>{saved ? 'Draft added' : 'Add post draft'}</button>}
       {visual && <a className="web-download" href={visual} download="goodtake-quote.png">Download visual</a>}
-      {proposal.format === 'reel' && <button disabled={busy} onClick={() => void run(() => onEdit(copy))}>Open suggested cut</button>}
+      {!followUp && proposal.format === 'reel' && <button disabled={busy} onClick={() => void run(() => onEdit(copy))}>Open suggested cut</button>}
     </div>
     {status && <p role="status">{status}</p>}
   </article>
@@ -128,11 +141,11 @@ export default function CampaignGeneration({ workspaceId, campaign, files, revie
       setProgress('Drafting campaign posts…')
       const tagged = evidence.map(source => {
         const review = reviews.find(item => item.object_name === included[Number(source.id)])
-        return { ...source, location: review?.location, speaker: review?.speaker, relevance: review?.relevance, summary: review?.summary }
+        return { ...source, location: review?.location, speaker: review?.speaker, relevance: review?.relevance, summary: review?.summary, quotes: review?.quotes }
       })
-      const posts = await generatePosts(campaign.id, tagged, controller.signal)
+      const { idea, posts } = await generatePosts(campaign.id, tagged, controller.signal)
       const next = {
-        posts: posts.map(post => ({ ...post, id: crypto.randomUUID() })),
+        idea, posts: posts.map(post => ({ ...post, id: crypto.randomUUID() })),
         names: included, language, style: campaign.strategy.visualStyle ?? 'mat', affinityFrame: campaign.strategy.affinityFrame, createdAt: new Date().toISOString(),
       }
       await saveCreativeBatch(campaign.id, crypto.randomUUID(), next)
@@ -178,11 +191,17 @@ export default function CampaignGeneration({ workspaceId, campaign, files, revie
         {new Date(item.createdAt).toLocaleString()} · {item.posts.length} posts
       </option>)}
     </select></label>}
+    {batch?.idea && <p><strong>Campaign idea</strong> {batch.idea}</p>}
     {proposals.length > 0 && <div className="campaign-grid">
-      {proposals.map(proposal => <ProposalCard key={proposal.id} proposal={proposal}
-        sourceName={sourceName(proposal.source) || (proposal.format === 'quote' ? sourceName(proposal.quoteSource) : '') || ''}
+      {proposals.map(proposal => {
+        const sourceId = proposal.format === 'quote' ? proposal.quoteSource : proposal.source
+        const media = proposal.source ? batch?.names[Number(proposal.source)] : undefined
+        const review = reviews.find(item => item.object_name === batch?.names[Number(sourceId)])
+        return <ProposalCard key={proposal.id} proposal={proposal}
+        sourceName={sourceName(sourceId) || ''}
+        sourceTags={[review?.speaker, review?.location].filter(Boolean).join(' · ')}
         campaignId={campaign.id} style={batch?.style ?? 'mat'} affinityFrame={batch?.affinityFrame}
-        photo={proposal.format === 'quote' && proposal.source ? batch?.names[Number(proposal.source)] : undefined}
+        photo={media && evidenceKind(media) === 'photo' ? media : undefined}
         onSave={async (copy, visual) => {
           if (batch?.affinityFrame && visual) {
             const png = await fetch(visual).then(response => response.blob())
@@ -199,7 +218,8 @@ export default function CampaignGeneration({ workspaceId, campaign, files, revie
             start: proposal.start, end: proposal.end, language: batch?.language ?? language,
             post: { title: proposal.title, channel: proposal.channel, copy },
           })
-        }} />)}
+        }} />
+      })}
     </div>}
   </section>
 }

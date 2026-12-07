@@ -29,7 +29,7 @@ const questions = [
 ] as const
 
 function emptyReview(name: string): SourceReview {
-  return { object_name: name, location: '', speaker: '', relevance: 'unreviewed', summary: '' }
+  return { object_name: name, location: '', speaker: '', relevance: 'unreviewed', summary: '', quotes: [] }
 }
 
 function SourceReviewForm({ campaignId, initial, save }: {
@@ -48,6 +48,11 @@ function SourceReviewForm({ campaignId, initial, save }: {
         <label>Speaker<input maxLength={160} value={review.speaker} onChange={event => setReview({ ...review, speaker: event.target.value })} /></label>
       </div>
       <label>Source summary<textarea rows={2} maxLength={2000} value={review.summary} onChange={event => setReview({ ...review, summary: event.target.value })} /></label>
+      {review.quotes?.length > 0 && <div>
+        <h3>Key quotes</h3>
+        <ul>{review.quotes.map(quote => <li key={quote}><blockquote>{quote}</blockquote></li>)}</ul>
+        <p>Saved quotes are available to the generator as ideas for posts and quote cards.</p>
+      </div>}
       <label>Campaign relevance<select value={review.relevance} onChange={event => setReview({ ...review, relevance: event.target.value as SourceReview['relevance'] })}>
         <option value="unreviewed">Needs review</option><option value="include">Include</option><option value="exclude">Exclude</option>
       </select></label>
@@ -60,9 +65,9 @@ function SourceReviewForm({ campaignId, initial, save }: {
         <button disabled={busy} onClick={() => {
           setBusy(true)
           setStatus('Reading source…')
-          void summarizeSource(campaignId, initial.object_name, language, setStatus).then(summary => {
-            setReview(current => ({ ...current, summary }))
-            setStatus('Summary ready. Review it and select Save review to keep it.')
+          void summarizeSource(campaignId, initial.object_name, language, setStatus).then(result => {
+            setReview(current => ({ ...current, ...result }))
+            setStatus('Summary and quotes ready. Select Save review to keep them.')
           }, failure => setStatus(calendarError(failure))).finally(() => setBusy(false))
         }}>Generate source summary</button>
       </>}

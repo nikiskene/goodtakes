@@ -43,6 +43,20 @@ Campaign briefs include audience, offer, differentiation, Know / Think / Feel / 
 
 Source reviews are private to the campaign and save location, speaker, summary, and relevance. Open a source and select Generate source summary to draft a factual synthesis of the selected file alone, then choose Save review. Long text is sampled across the file. Mark material Include to prioritize it, or Exclude to keep it out of generation. Full content analysis happens at generation time. The campaign stores creative batches automatically, including the visual style and source references, so quote images can be rendered again after reload. Edited post copy and exported reels are saved through the existing campaign-post controls.
 
+## Source quotes and campaign sequence
+
+Apply [the source quotes migration](supabase/migrations/20261207000100_source_quotes.sql) after the workbench migration. Verify it in the SQL Editor:
+
+```sql
+select data_type, is_nullable
+from information_schema.columns
+where table_schema = 'public' and table_name = 'goodtake_source_reviews' and column_name = 'quotes';
+```
+
+Expect one row with `ARRAY` and `NO`. Generate a source summary to also extract up to five exact quotes from the same material. Save the review to keep those quotes. The generator reads selected uploads and uses saved quotes as editorial leads, checking them against the material it receives.
+
+New creative batches show a campaign idea and follow the Observation, Question, Relate, Flip to ego, Suggest, Verify, Close sequence. A batch can use fewer stages when the material supports fewer ideas. Verify and Close stay in Creatives for private follow-up, with copy controls. Public ideas show their evidence and media where available. Prior batches are still available in history.
+
 ## Edit on iPhone or iPad
 
 1. Open [GoodTake’s web editor](https://goodtakes.netlify.app/editor) in Safari. Add MOV or MP4 clips from Photos or Files. Put them in order and optionally add an audio file such as an exported M4A Voice Memo.
