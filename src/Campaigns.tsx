@@ -1,3 +1,4 @@
+import SourcePhotoPreview from './SourcePhotoPreview'
 import AffinityFrame from './AffinityFrame'
 import { framePrefix } from './affinity-frame'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -256,6 +257,7 @@ function Materials({ workspaceId, campaign, saveNotes, editReel, onDraftSaved, s
         link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       })}>Download</button>
+      {evidenceKind(name) === 'photo' && <SourcePhotoPreview campaignId={campaign.id} name={name} />}
       <SourceReviewForm campaignId={campaign.id} initial={reviews.find(review => review.object_name === name) ?? emptyReview(name)} save={storeReview} />
     </li>)}</ul>}
     <div className="actions">
