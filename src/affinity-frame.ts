@@ -1,11 +1,19 @@
 import '@fontsource/dm-sans/latin-600.css'
+import '@fontsource/dm-sans/latin-600-italic.css'
 import '@fontsource/dm-sans/latin-ext-600.css'
+import '@fontsource/dm-sans/latin-ext-600-italic.css'
 import '@fontsource/playfair-display/latin-600.css'
+import '@fontsource/playfair-display/latin-600-italic.css'
 import '@fontsource/playfair-display/latin-ext-600.css'
+import '@fontsource/playfair-display/latin-ext-600-italic.css'
 import '@fontsource/archivo/latin-600.css'
+import '@fontsource/archivo/latin-600-italic.css'
 import '@fontsource/archivo/latin-ext-600.css'
+import '@fontsource/archivo/latin-ext-600-italic.css'
 import '@fontsource/crimson-text/latin-600.css'
+import '@fontsource/crimson-text/latin-600-italic.css'
 import '@fontsource/crimson-text/latin-ext-600.css'
+import '@fontsource/crimson-text/latin-ext-600-italic.css'
 
 export const headlineFonts = {
   serif: { label: 'Georgia', family: 'Georgia, serif', web: false },
@@ -22,6 +30,8 @@ export type Frame = {
   quote: number[]
   color: string
   font: keyof typeof headlineFonts
+  uppercase?: boolean
+  italic?: boolean
 }
 
 export const framePrefix = 'goodtake-frame-'
@@ -33,7 +43,9 @@ export function readFrame(value?: string): Frame | undefined {
   try {
     const frame = JSON.parse(value ?? '') as Frame
     if (!frame.asset?.startsWith(framePrefix) || !/^goodtake-frame-[a-f0-9-]+\.png$/.test(frame.asset)
-      || !/^#[a-f0-9]{6}$/i.test(frame.color) || !Object.hasOwn(headlineFonts, frame.font)) return
+      || !/^#[a-f0-9]{6}$/i.test(frame.color) || !Object.hasOwn(headlineFonts, frame.font)
+      || (frame.uppercase !== undefined && typeof frame.uppercase !== 'boolean')
+      || (frame.italic !== undefined && typeof frame.italic !== 'boolean')) return
     const valid = (box: number[]) => Array.isArray(box) && box.length === 4
       && box.every(n => Number.isInteger(n) && n >= 0 && n <= 100)
       && box[2] >= 5 && box[3] >= 5 && box[0] + box[2] <= 100 && box[1] + box[3] <= 100
@@ -86,13 +98,14 @@ export async function renderAffinityCard(frame: Frame, overlay: Blob, quote: str
   try { context.drawImage(await decode(url), 0, 0, canvas.width, canvas.height) }
   finally { URL.revokeObjectURL(url) }
   const [left, top, width, height] = frame.quote.map((n, i) => n * (i % 2 ? 13.5 : 10.8))
-  const words = `“${quote}”`.split(/\s+/)
+  const words = `“${frame.uppercase ? quote.toUpperCase() : quote}”`.split(/\s+/)
   let lines: string[] = []
   const font = headlineFonts[frame.font]
-  if (font.web) await document.fonts.load(`600 84px ${font.family}`, words.join(' '))
+  const headline = (size: number) => `${frame.italic ? 'italic ' : ''}600 ${size}px ${font.family}`
+  if (font.web) await document.fonts.load(headline(84), words.join(' '))
   let fontSize = 84
   for (; fontSize > 12; fontSize -= 2) {
-    context.font = `600 ${fontSize}px ${font.family}`
+    context.font = headline(fontSize)
     lines = []
     let line = ''
     for (const word of words) {

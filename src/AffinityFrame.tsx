@@ -61,6 +61,12 @@ export default function AffinityFrame({ campaignId, savedFrame, photos, onSave }
         </select></label>
         <label>Preview quote<input value={quote} maxLength={220} onChange={event => setQuote(event.target.value)} /></label>
       </div>
+      <div className="actions">
+        <label className="check"><input type="checkbox" checked={frame.uppercase ?? false}
+          onChange={event => setFrame({ ...frame, uppercase: event.target.checked })} /> All caps</label>
+        <label className="check"><input type="checkbox" checked={frame.italic ?? false}
+          onChange={event => setFrame({ ...frame, italic: event.target.checked })} /> Italic</label>
+      </div>
       {!valid && <p>Keep both areas within the canvas. Width and height must each be at least 5%.</p>}
       {valid && preview && <img className="generated-visual" src={preview} alt="Campaign frame preview" />}
       <div className="actions">
