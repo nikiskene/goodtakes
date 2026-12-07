@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { defaultFrame, framePrefix, inspectFrame, readFrame, renderAffinityCard, type Frame } from './affinity-frame'
+import { defaultFrame, framePrefix, headlineFonts, inspectFrame, readFrame, renderAffinityCard, type Frame } from './affinity-frame'
 import { calendarError, downloadSource, uploadCampaignArtwork } from './calendar-store'
 import { jpegThumbnail } from './campaign-generation'
 
@@ -53,7 +53,7 @@ export default function AffinityFrame({ campaignId, savedFrame, photos, onSave }
       </div>
       <div className="calendar-fields">
         <label>Headline font<select value={frame.font} onChange={event => setFrame({ ...frame, font: event.target.value as Frame['font'] })}>
-          <option value="serif">Georgia</option><option value="sans-serif">System sans</option>
+          {Object.entries(headlineFonts).map(([id, font]) => <option key={id} value={id}>{font.label}</option>)}
         </select></label>
         <label>Text color<input type="color" value={frame.color} onChange={event => setFrame({ ...frame, color: event.target.value })} /></label>
         <label>Preview photo<select value={sample} onChange={event => setSample(event.target.value)}>
